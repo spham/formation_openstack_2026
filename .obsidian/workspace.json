@@ -14,12 +14,12 @@
             "state": {
               "type": "markdown",
               "state": {
-                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "file": "openstack-learning/06-maintenance/06-03-backup-restoration.md",
                 "mode": "source",
                 "source": false
               },
               "icon": "lucide-file",
-              "title": "06-01-monitoring-prometheus"
+              "title": "06-03-backup-restoration"
             }
           }
         ]
@@ -112,7 +112,7 @@
             "state": {
               "type": "backlink",
               "state": {
-                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "file": "openstack-learning/06-maintenance/06-03-backup-restoration.md",
                 "collapseAll": false,
                 "extraContext": false,
                 "sortOrder": "alphabetical",
@@ -122,7 +122,7 @@
                 "unlinkedCollapsed": true
               },
               "icon": "links-coming-in",
-              "title": "Backlinks for 06-01-monitoring-prometheus"
+              "title": "Backlinks for 06-03-backup-restoration"
             }
           },
           {
@@ -131,12 +131,12 @@
             "state": {
               "type": "outgoing-link",
               "state": {
-                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "file": "openstack-learning/06-maintenance/06-03-backup-restoration.md",
                 "linksCollapsed": false,
                 "unlinkedCollapsed": true
               },
               "icon": "links-going-out",
-              "title": "Outgoing links from 06-01-monitoring-prometheus"
+              "title": "Outgoing links from 06-03-backup-restoration"
             }
           },
           {
@@ -174,13 +174,13 @@
             "state": {
               "type": "outline",
               "state": {
-                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "file": "openstack-learning/06-maintenance/06-03-backup-restoration.md",
                 "followCursor": false,
                 "showSearch": false,
                 "searchQuery": ""
               },
               "icon": "lucide-list",
-              "title": "Outline of 06-01-monitoring-prometheus"
+              "title": "Outline of 06-03-backup-restoration"
             }
           }
         ]
@@ -203,6 +203,17 @@
   },
   "active": "d6f19dff99a8c117",
   "lastOpenFiles": [
+    "AGENTS.md",
+    "openspec/project.md",
+    "openspec/AGENTS.md",
+    "openspec/changes/archive",
+    "openspec/specs",
+    "openspec/changes",
+    "openspec",
+    "CLAUDE.md",
+    "CLAUDE.md.tmp.699262.1766525197962",
+    "openstack-learning/06-maintenance/06-02-logging-centralise.md",
+    "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
     "openstack-learning/01-concepts/01-03-keystone-identite.md",
     "openstack-roadmap.md",
     "openstack-learning/00-prerequis/00-01-choix-serveur-hetzner.md",
@@ -217,27 +228,16 @@
     "openstack-learning/99-ressources/99-03-certifications.md",
     "openstack-learning/99-ressources/99-03-certifications.md.tmp.699262.1766520100297",
     "openstack-learning/99-ressources/99-02-communaute.md",
-    "openstack-learning/99-ressources/99-02-communaute.md.tmp.699262.1766520100125",
     "openstack-learning/99-ressources/99-01-liens-documentation.md",
-    "openstack-learning/99-ressources/99-01-liens-documentation.md.tmp.699262.1766520099949",
     "openstack-learning/06-maintenance/06-11-documentation-runbooks.md",
     "openstack-learning/06-maintenance/06-10-disaster-recovery.md",
     "openstack-learning/06-maintenance/06-09-securite-hardening.md",
-    "openstack-learning/06-maintenance/06-09-securite-hardening.md.tmp.699262.1766519846628",
     "openstack-learning/06-maintenance/06-08-troubleshooting-stockage.md",
-    "openstack-learning/06-maintenance/06-08-troubleshooting-stockage.md.tmp.699262.1766519846422",
     "openstack-learning/06-maintenance/06-07-troubleshooting-compute.md",
-    "openstack-learning/06-maintenance/06-07-troubleshooting-compute.md.tmp.699262.1766519846238",
     "openstack-learning/06-maintenance/06-06-troubleshooting-reseau.md",
     "openstack-learning/06-maintenance/06-05-scaling-services.md",
     "openstack-learning/06-maintenance/06-04-upgrade-openstack.md",
     "openstack-learning/06-maintenance/06-03-backup-restoration.md",
-    "openstack-learning/06-maintenance/06-02-logging-centralise.md",
-    "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
-    "openstack-learning/05-provisioning/05-08-deploiement-kubernetes.md",
-    "openstack-learning/05-provisioning/05-07-gitlab-ci-provisioning.md",
-    "openstack-learning/05-provisioning/05-06-integration-terraform-ansible.md",
-    "openstack-learning/05-provisioning/05-05-packer-images-openstack.md",
-    "openstack-learning/05-provisioning/05-04-cloud-init-avance.md"
+    "openstack-learning/05-provisioning/05-08-deploiement-kubernetes.md"
   ]
 }
