@@ -396,6 +396,171 @@ echo "=== Configuration OK ==="
 | "Connection refused" | URL incorrecte | Vérifier OS_AUTH_URL |
 | Command not found | Client non installé | `pip install python-openstackclient` |
 
+## Ressources
+
+- [OpenStackClient Documentation](https://docs.openstack.org/python-openstackclient/latest/)
+- [clouds.yaml Configuration](https://docs.openstack.org/python-openstackclient/latest/configuration/index.html)
+- [Command Reference](https://docs.openstack.org/python-openstackclient/latest/cli/command-list.html)
+
+## Automatisation
+
+### Script bash : Installation et configuration automatique
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Script d'installation et configuration du client OpenStack
+# Usage: ./setup-openstack-client.sh
+
+VENV_PATH="${HOME}/.venv/openstack"
+CLOUDS_DIR="${HOME}/.config/openstack"
+
+# Couleurs
+GREEN='\033[0;32m'
+BLUE='\033[0;34m'
+NC='\033[0m'
+
+echo -e "${BLUE}=== Installation OpenStack Client ===${NC}"
+
+# 1. Créer environnement virtuel
+if [ ! -d "$VENV_PATH" ]; then
+    echo "Creating virtual environment..."
+    python3 -m venv "$VENV_PATH"
+fi
+
+# 2. Activer et installer
+source "$VENV_PATH/bin/activate"
+pip install --upgrade pip
+pip install python-openstackclient
+
+# 3. Créer répertoire de configuration
+mkdir -p "$CLOUDS_DIR"
+
+# 4. Générer clouds.yaml si non existant
+if [ ! -f "$CLOUDS_DIR/clouds.yaml" ]; then
+    cat > "$CLOUDS_DIR/clouds.yaml" << 'EOF'
+clouds:
+  mycloud:
+    auth:
+      auth_url: ${OS_AUTH_URL:-http://localhost:5000/v3}
+      username: ${OS_USERNAME:-admin}
+      password: ${OS_PASSWORD}
+      project_name: ${OS_PROJECT_NAME:-admin}
+      user_domain_name: Default
+      project_domain_name: Default
+    region_name: RegionOne
+    interface: public
+    identity_api_version: 3
+EOF
+    chmod 600 "$CLOUDS_DIR/clouds.yaml"
+    echo -e "${GREEN}Created clouds.yaml template${NC}"
+fi
+
+# 5. Autocomplétion bash
+if [ -n "$BASH_VERSION" ]; then
+    openstack complete > ~/.openstack_complete.bash
+    if ! grep -q "openstack_complete.bash" ~/.bashrc; then
+        echo "source ~/.openstack_complete.bash" >> ~/.bashrc
+    fi
+fi
+
+# 6. Alias utiles
+if ! grep -q "alias os-activate" ~/.bashrc 2>/dev/null; then
+    cat >> ~/.bashrc << EOF
+
+# OpenStack aliases
+alias os-activate='source ${VENV_PATH}/bin/activate'
+alias osl='openstack server list'
+alias onl='openstack network list'
+alias ovl='openstack volume list'
+alias oil='openstack image list'
+EOF
+fi
+
+echo -e "${GREEN}Installation complete!${NC}"
+echo "Run: source ~/.bashrc && os-activate"
+```
+
+### Script Python : Vérification de configuration
+
+```python
+#!/usr/bin/env python3
+"""
+Vérifie la configuration OpenStack et teste la connectivité
+"""
+import os
+import sys
+from pathlib import Path
+
+def check_environment():
+    """Vérifie les variables d'environnement OpenStack"""
+    required_vars = [
+        'OS_AUTH_URL', 'OS_USERNAME', 'OS_PASSWORD',
+        'OS_PROJECT_NAME', 'OS_USER_DOMAIN_NAME'
+    ]
+
+    missing = [var for var in required_vars if not os.getenv(var)]
+
+    if missing:
+        print(f"❌ Variables manquantes: {', '.join(missing)}")
+        return False
+
+    print("✅ Variables d'environnement OK")
+    return True
+
+def check_clouds_yaml():
+    """Vérifie l'existence de clouds.yaml"""
+    clouds_path = Path.home() / '.config' / 'openstack' / 'clouds.yaml'
+
+    if clouds_path.exists():
+        print(f"✅ clouds.yaml trouvé: {clouds_path}")
+        return True
+    else:
+        print(f"⚠️  clouds.yaml absent: {clouds_path}")
+        return False
+
+def test_connection():
+    """Teste la connexion OpenStack"""
+    try:
+        import openstack
+        conn = openstack.connect()
+
+        # Test simple
+        conn.authorize()
+        project = conn.current_project
+
+        print(f"✅ Connexion réussie au projet: {project.name}")
+
+        # Lister les services
+        services = list(conn.identity.services())
+        print(f"✅ Services disponibles: {len(services)}")
+
+        return True
+
+    except Exception as e:
+        print(f"❌ Erreur de connexion: {e}")
+        return False
+
+if __name__ == '__main__':
+    print("=== Vérification Configuration OpenStack ===\n")
+
+    checks = [
+        check_environment(),
+        check_clouds_yaml(),
+        test_connection()
+    ]
+
+    if all(checks):
+        print("\n✅ Configuration complète et fonctionnelle")
+        sys.exit(0)
+    else:
+        print("\n❌ Configuration incomplète")
+        sys.exit(1)
+```
+
+> **PRA** : Ces scripts permettent d'installer et configurer automatiquement le client OpenStack sur un nouveau poste de travail, avec vérification de la configuration.
+
 ## Checkpoint
 
 Avant de passer au module suivant, vérifiez que vous :
@@ -404,12 +569,6 @@ Avant de passer au module suivant, vérifiez que vous :
 - [ ] Comprenez la différence entre les variables d'environnement (openrc) et clouds.yaml
 - [ ] Avez configuré l'autocomplétion bash/zsh pour le client OpenStack
 - [ ] Avez testé avec succès l'authentification (`openstack token issue`)
-
-## Ressources
-
-- [OpenStackClient Documentation](https://docs.openstack.org/python-openstackclient/latest/)
-- [clouds.yaml Configuration](https://docs.openstack.org/python-openstackclient/latest/configuration/index.html)
-- [Command Reference](https://docs.openstack.org/python-openstackclient/latest/cli/command-list.html)
 
 ---
 

@@ -394,6 +394,70 @@ openstack server show my-instance -c volumes_attached
 - [LVM Backend](https://docs.openstack.org/cinder/latest/configuration/block-storage/drivers/lvm-volume-driver.html)
 - [Ceph RBD Backend](https://docs.openstack.org/cinder/latest/configuration/block-storage/drivers/ceph-rbd-volume-driver.html)
 
+## Automatisation
+
+### Script de vérification Cinder
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Cinder (Block Storage)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier les services Cinder
+echo ""
+echo "1. Services Cinder:"
+openstack volume service list -f table
+
+SERVICES_UP=$(openstack volume service list -f value -c State | grep -c "up" || echo "0")
+SERVICES_TOTAL=$(openstack volume service list -f value | wc -l)
+echo "✓ ${SERVICES_UP}/${SERVICES_TOTAL} services actifs"
+
+# Vérifier les backends et pools
+echo ""
+echo "2. Backends de stockage disponibles:"
+openstack volume backend pool list -f table 2>/dev/null || echo "  ⚠ Commande non disponible"
+
+# Vérifier les volume types
+echo ""
+echo "3. Volume Types:"
+openstack volume type list -f table
+TYPE_COUNT=$(openstack volume type list -f value | wc -l)
+echo "✓ ${TYPE_COUNT} volume type(s)"
+
+# Vérifier les volumes
+echo ""
+echo "4. Volumes créés:"
+VOLUME_COUNT=$(openstack volume list --all-projects -f value | wc -l)
+echo "✓ ${VOLUME_COUNT} volume(s)"
+
+if [ "$VOLUME_COUNT" -gt 0 ]; then
+  openstack volume list --all-projects -f table
+
+  # Statistiques par état
+  echo ""
+  echo "5. Répartition par état:"
+  openstack volume list --all-projects -f value -c Status | sort | uniq -c
+fi
+
+# Vérifier le VG LVM si disponible
+if command -v vgs &> /dev/null; then
+  echo ""
+  echo "6. Volume Group LVM (si configuré):"
+  vgs cinder-volumes 2>/dev/null || echo "  ⚠ VG cinder-volumes non trouvé"
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Cinder: ${SERVICES_UP} services, ${TYPE_COUNT} types, ${VOLUME_COUNT} volumes"
+```
+
+> **Note** : Ce script vérifie que les services Cinder sont actifs, liste les backends de stockage et les volumes créés, et vérifie le volume group LVM si configuré.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

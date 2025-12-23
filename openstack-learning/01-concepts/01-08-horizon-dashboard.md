@@ -324,6 +324,85 @@ docker restart horizon
 - [Horizon Plugins](https://docs.openstack.org/horizon/latest/contributor/plugins.html)
 - [Skyline (nouveau dashboard)](https://docs.openstack.org/skyline/latest/)
 
+## Automatisation
+
+### Script de test HTTP Horizon
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Test de Horizon (Dashboard Web)"
+
+# Configuration
+HORIZON_URL="${HORIZON_URL:-http://localhost:80}"
+
+# Test 1: Vérifier que Horizon répond
+echo ""
+echo "1. Vérification HTTP de Horizon:"
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "$HORIZON_URL" || echo "000")
+
+if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "302" ]; then
+  echo "✓ Horizon répond (HTTP $HTTP_CODE)"
+else
+  echo "✗ Horizon ne répond pas (HTTP $HTTP_CODE)"
+  exit 1
+fi
+
+# Test 2: Vérifier la page de login
+echo ""
+echo "2. Vérification de la page de login:"
+LOGIN_PAGE=$(curl -s -L "$HORIZON_URL/auth/login/" | grep -c "OpenStack Dashboard" || echo "0")
+
+if [ "$LOGIN_PAGE" -gt 0 ]; then
+  echo "✓ Page de login accessible"
+else
+  echo "⚠ Page de login non détectée"
+fi
+
+# Test 3: Vérifier les conteneurs Docker Horizon (si Kolla)
+if command -v docker &> /dev/null; then
+  echo ""
+  echo "3. État du conteneur Horizon:"
+
+  if docker ps | grep -q horizon; then
+    CONTAINER_STATUS=$(docker inspect horizon --format='{{.State.Status}}' 2>/dev/null || echo "unknown")
+    echo "✓ Conteneur Horizon: $CONTAINER_STATUS"
+
+    # Vérifier les logs pour des erreurs récentes
+    ERROR_COUNT=$(docker logs --tail 50 horizon 2>&1 | grep -ic "error" || echo "0")
+    echo "  - Erreurs récentes dans les logs: $ERROR_COUNT"
+  else
+    echo "⚠ Conteneur Horizon non trouvé"
+  fi
+fi
+
+# Test 4: Test de connectivité vers Keystone depuis Horizon
+echo ""
+echo "4. Connectivité Horizon -> Keystone:"
+KEYSTONE_URL=$(grep -oP 'OPENSTACK_KEYSTONE_URL = "\K[^"]+' /etc/kolla/config/horizon/custom_local_settings 2>/dev/null || echo "")
+
+if [ -n "$KEYSTONE_URL" ]; then
+  echo "  URL Keystone configurée: $KEYSTONE_URL"
+  KEYSTONE_STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$KEYSTONE_URL" || echo "000")
+
+  if [ "$KEYSTONE_STATUS" = "200" ] || [ "$KEYSTONE_STATUS" = "300" ]; then
+    echo "✓ Keystone accessible depuis Horizon"
+  else
+    echo "⚠ Keystone non accessible (HTTP $KEYSTONE_STATUS)"
+  fi
+else
+  echo "  ⚠ Configuration Keystone non trouvée"
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Horizon est accessible sur $HORIZON_URL"
+```
+
+> **Note** : Ce script vérifie que Horizon est accessible via HTTP, que la page de login s'affiche correctement, et que le conteneur Docker est en cours d'exécution.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

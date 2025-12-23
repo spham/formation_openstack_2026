@@ -334,6 +334,158 @@ echo "=== Fin de vérification ==="
 - [LVM Administrator Guide](https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/configuring_and_managing_logical_volumes/)
 - [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
 
+## Automatisation
+
+### Playbook Ansible de bootstrap serveur
+
+```yaml
+---
+# bootstrap-openstack-server.yml
+# Usage: ansible-playbook -i inventory.ini bootstrap-openstack-server.yml
+
+- name: Bootstrap serveur pour OpenStack
+  hosts: openstack_nodes
+  become: yes
+  vars:
+    hostname: "{{ lookup('env', 'HOSTNAME') | default('openstack-node', true) }}"
+    timezone: "{{ lookup('env', 'TIMEZONE') | default('Europe/Paris', true) }}"
+    cinder_device: "{{ lookup('env', 'CINDER_DEVICE') | default('/dev/nvme1n1', true) }}"
+
+  tasks:
+    - name: Mettre à jour le cache APT
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Installer les packages essentiels
+      apt:
+        name:
+          - vim
+          - htop
+          - iotop
+          - net-tools
+          - curl
+          - wget
+          - git
+          - python3-pip
+          - python3-venv
+          - lvm2
+          - thin-provisioning-tools
+          - chrony
+        state: present
+
+    - name: Configurer le hostname
+      hostname:
+        name: "{{ hostname }}"
+
+    - name: Ajouter hostname dans /etc/hosts
+      lineinfile:
+        path: /etc/hosts
+        line: "127.0.1.1 {{ hostname }}"
+        state: present
+
+    - name: Configurer timezone
+      timezone:
+        name: "{{ timezone }}"
+
+    - name: Activer et démarrer chrony
+      systemd:
+        name: chrony
+        enabled: yes
+        state: started
+
+    - name: Créer volume group cinder-volumes
+      block:
+        - name: Vérifier si le device existe
+          stat:
+            path: "{{ cinder_device }}"
+          register: cinder_dev
+
+        - name: Créer PV pour Cinder
+          command: "pvcreate {{ cinder_device }}"
+          when: cinder_dev.stat.exists
+          args:
+            creates: "/dev/{{ cinder_device | basename }}"
+
+        - name: Créer VG cinder-volumes
+          lvg:
+            vg: cinder-volumes
+            pvs: "{{ cinder_device }}"
+          when: cinder_dev.stat.exists
+
+    - name: Configurer sysctl pour OpenStack
+      sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        sysctl_file: /etc/sysctl.d/99-openstack.conf
+        reload: yes
+      loop:
+        - { key: 'net.core.somaxconn', value: '65535' }
+        - { key: 'net.core.netdev_max_backlog', value: '65535' }
+        - { key: 'net.ipv4.tcp_max_syn_backlog', value: '65535' }
+        - { key: 'net.ipv4.ip_local_port_range', value: '1024 65535' }
+        - { key: 'kernel.shmmax', value: '68719476736' }
+        - { key: 'kernel.shmall', value: '4294967296' }
+        - { key: 'fs.file-max', value: '1048576' }
+        - { key: 'net.ipv4.ip_forward', value: '1' }
+        - { key: 'net.ipv4.conf.all.rp_filter', value: '0' }
+        - { key: 'net.ipv4.conf.default.rp_filter', value: '0' }
+
+    - name: Configurer limites système
+      pam_limits:
+        domain: "{{ item.domain }}"
+        limit_type: "{{ item.type }}"
+        limit_item: nofile
+        value: "1048576"
+      loop:
+        - { domain: '*', type: 'soft' }
+        - { domain: '*', type: 'hard' }
+        - { domain: 'root', type: 'soft' }
+        - { domain: 'root', type: 'hard' }
+
+    - name: Installer Docker
+      shell: curl -fsSL https://get.docker.com | sh
+      args:
+        creates: /usr/bin/docker
+
+    - name: Configurer Docker daemon
+      copy:
+        content: |
+          {
+            "storage-driver": "overlay2",
+            "log-driver": "json-file",
+            "log-opts": {
+              "max-size": "100m",
+              "max-file": "3"
+            },
+            "default-ulimits": {
+              "nofile": {
+                "Name": "nofile",
+                "Hard": 1048576,
+                "Soft": 1048576
+              }
+            }
+          }
+        dest: /etc/docker/daemon.json
+        mode: '0644'
+      notify: restart docker
+
+    - name: Activer et démarrer Docker
+      systemd:
+        name: docker
+        enabled: yes
+        state: started
+
+  handlers:
+    - name: restart docker
+      systemd:
+        name: docker
+        state: restarted
+```
+
+> **PRA** : Ce playbook peut être exécuté pour reconstruire automatiquement la configuration de base d'un serveur OpenStack (packages, LVM, Docker, sysctl). Idempotent et reproductible.
+
 ## Checkpoint
 
 - [ ] Je sais installer Ubuntu Server via Hetzner installimage

@@ -417,6 +417,165 @@ sudo ip netns exec qrouter-$ROUTER_ID ping -c 1 8.8.8.8
 | Image boot failed | Format incorrect | Vérifier disk-format qcow2 |
 | SSH timeout | Security group | Ajouter règle port 22 |
 
+## Ressources
+
+- [OpenStack Networking Guide](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html)
+- [Cloud Images](https://docs.openstack.org/image-guide/)
+- [Flavors Best Practices](https://docs.openstack.org/nova/latest/admin/flavors.html)
+
+## Automatisation
+
+### Script init-runonce Amélioré
+
+```bash
+#!/bin/bash
+# init-openstack-enhanced.sh
+set -euo pipefail
+
+# Variables à configurer
+EXT_NET_CIDR="${EXT_NET_CIDR:-203.0.113.0/24}"
+EXT_NET_GATEWAY="${EXT_NET_GATEWAY:-203.0.113.1}"
+EXT_NET_POOL_START="${EXT_NET_POOL_START:-203.0.113.100}"
+EXT_NET_POOL_END="${EXT_NET_POOL_END:-203.0.113.110}"
+
+PRIVATE_NET_CIDR="${PRIVATE_NET_CIDR:-192.168.100.0/24}"
+PRIVATE_NET_GATEWAY="${PRIVATE_NET_GATEWAY:-192.168.100.1}"
+PRIVATE_NET_POOL_START="${PRIVATE_NET_POOL_START:-192.168.100.10}"
+PRIVATE_NET_POOL_END="${PRIVATE_NET_POOL_END:-192.168.100.200}"
+PRIVATE_DNS="${PRIVATE_DNS:-8.8.8.8,8.8.4.4}"
+
+# Charger les credentials
+source /etc/kolla/admin-openrc.sh
+
+echo "=== Initialisation OpenStack ==="
+
+# 1. Réseau externe
+echo "[1/6] Création du réseau externe..."
+openstack network create \
+  --provider-network-type flat \
+  --provider-physical-network physnet1 \
+  --external \
+  --share \
+  external-net || echo "Réseau externe déjà existant"
+
+openstack subnet create \
+  --network external-net \
+  --subnet-range "$EXT_NET_CIDR" \
+  --gateway "$EXT_NET_GATEWAY" \
+  --allocation-pool "start=$EXT_NET_POOL_START,end=$EXT_NET_POOL_END" \
+  --no-dhcp \
+  external-subnet || echo "Subnet externe déjà existant"
+
+# 2. Réseau privé
+echo "[2/6] Création du réseau privé..."
+openstack network create private-net || echo "Réseau privé déjà existant"
+
+openstack subnet create \
+  --network private-net \
+  --subnet-range "$PRIVATE_NET_CIDR" \
+  --gateway "$PRIVATE_NET_GATEWAY" \
+  --allocation-pool "start=$PRIVATE_NET_POOL_START,end=$PRIVATE_NET_POOL_END" \
+  --dns-nameserver ${PRIVATE_DNS%%,*} \
+  --dns-nameserver ${PRIVATE_DNS##*,} \
+  private-subnet || echo "Subnet privé déjà existant"
+
+# 3. Routeur
+echo "[3/6] Création du routeur..."
+openstack router create main-router || echo "Routeur déjà existant"
+openstack router set --external-gateway external-net main-router 2>/dev/null || true
+openstack router add subnet main-router private-subnet 2>/dev/null || true
+
+# 4. Flavors
+echo "[4/6] Création des flavors..."
+declare -A FLAVORS=(
+    ["m1.tiny"]="1 512 5"
+    ["m1.small"]="1 2048 20"
+    ["m1.medium"]="2 4096 40"
+    ["m1.large"]="4 8192 80"
+    ["m1.xlarge"]="8 16384 160"
+    ["k8s.worker"]="2 4096 50"
+    ["k8s.master"]="4 8192 50"
+)
+
+for flavor in "${!FLAVORS[@]}"; do
+    read vcpus ram disk <<< "${FLAVORS[$flavor]}"
+    openstack flavor create --vcpus "$vcpus" --ram "$ram" --disk "$disk" "$flavor" 2>/dev/null || \
+        echo "Flavor $flavor déjà existant"
+done
+
+# 5. Images
+echo "[5/6] Téléchargement des images..."
+IMG_DIR="/tmp/openstack-images"
+mkdir -p "$IMG_DIR"
+
+# CirrOS
+if ! openstack image show cirros-0.6.2 &>/dev/null; then
+    wget -q -O "$IMG_DIR/cirros.img" \
+        https://download.cirros-cloud.net/0.6.2/cirros-0.6.2-x86_64-disk.img
+    openstack image create \
+        --disk-format qcow2 \
+        --container-format bare \
+        --public \
+        --file "$IMG_DIR/cirros.img" \
+        cirros-0.6.2
+fi
+
+# Ubuntu 22.04
+if ! openstack image show ubuntu-22.04 &>/dev/null; then
+    wget -q -O "$IMG_DIR/ubuntu-22.04.img" \
+        https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img
+    openstack image create \
+        --disk-format qcow2 \
+        --container-format bare \
+        --public \
+        --property hw_disk_bus=virtio \
+        --property hw_vif_model=virtio \
+        --property os_distro=ubuntu \
+        --file "$IMG_DIR/ubuntu-22.04.img" \
+        ubuntu-22.04
+fi
+
+# Ubuntu 24.04
+if ! openstack image show ubuntu-24.04 &>/dev/null; then
+    wget -q -O "$IMG_DIR/ubuntu-24.04.img" \
+        https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+    openstack image create \
+        --disk-format qcow2 \
+        --container-format bare \
+        --public \
+        --property hw_disk_bus=virtio \
+        --property hw_vif_model=virtio \
+        --property os_distro=ubuntu \
+        --file "$IMG_DIR/ubuntu-24.04.img" \
+        ubuntu-24.04
+fi
+
+rm -rf "$IMG_DIR"
+
+# 6. Security Groups
+echo "[6/6] Configuration des security groups..."
+openstack security group rule create --protocol icmp default 2>/dev/null || true
+openstack security group rule create --protocol tcp --dst-port 22 default 2>/dev/null || true
+
+# Keypair
+if [ -f ~/.ssh/id_rsa.pub ]; then
+    openstack keypair create --public-key ~/.ssh/id_rsa.pub default-key 2>/dev/null || \
+        echo "Keypair déjà existante"
+fi
+
+# Résumé
+echo ""
+echo "=== Initialisation terminée ==="
+echo ""
+openstack network list
+echo ""
+openstack flavor list --sort-column VCPUs
+echo ""
+openstack image list --sort-column Name
+```
+
+> **PRA** : Ce script init-runonce amélioré est idempotent et permet de reconstruire rapidement l'infrastructure de base.
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -426,12 +585,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Avez téléchargé et enregistré au moins une image cloud (Ubuntu ou CirrOS)
 - [ ] Avez créé des flavors adaptés à vos besoins
 - [ ] Avez testé la création d'une instance simple et sa connectivité
-
-## Ressources
-
-- [OpenStack Networking Guide](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html)
-- [Cloud Images](https://docs.openstack.org/image-guide/)
-- [Flavors Best Practices](https://docs.openstack.org/nova/latest/admin/flavors.html)
 
 ---
 

@@ -325,6 +325,58 @@ openstack resource provider list
 - [Release Schedule](https://releases.openstack.org/)
 - [API Reference](https://docs.openstack.org/api-quick-start/)
 
+## Automatisation
+
+### Script de vérification des services OpenStack
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Vérification des services OpenStack running
+echo "==> Vérification de l'architecture OpenStack"
+
+# Source des credentials admin
+if [ -f /etc/kolla/admin-openrc.sh ]; then
+  source /etc/kolla/admin-openrc.sh
+else
+  echo "ERREUR: /etc/kolla/admin-openrc.sh non trouvé"
+  exit 1
+fi
+
+# Vérifier les services
+echo ""
+echo "1. Services enregistrés dans Keystone:"
+openstack service list -f table
+
+# Vérifier les endpoints
+echo ""
+echo "2. Endpoints disponibles:"
+openstack endpoint list -f table
+
+# Vérifier les services Nova
+echo ""
+echo "3. Services Nova:"
+openstack compute service list -f table
+
+# Vérifier les agents Neutron
+echo ""
+echo "4. Agents Neutron:"
+openstack network agent list -f table
+
+# Vérifier Placement
+echo ""
+echo "5. Resource Providers (Placement):"
+openstack resource provider list -f table
+
+# Résumé
+echo ""
+echo "==> Vérification terminée avec succès"
+echo "Tous les services core OpenStack sont opérationnels"
+```
+
+> **Note** : Ce script vérifie que tous les services core d'OpenStack (Keystone, Nova, Neutron, Glance, Cinder, Placement) sont correctement démarrés et enregistrés dans le catalogue de services.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

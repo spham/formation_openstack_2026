@@ -475,6 +475,327 @@ Avant de passer au module suivant, vérifiez que vous :
 - [API Reference](https://docs.openstack.org/openstacksdk/latest/user/index.html)
 - [GitHub Repository](https://github.com/openstack/openstacksdk)
 
+## Automatisation
+
+### Script Python : Provisioning complet avec openstacksdk
+
+```python
+#!/usr/bin/env python3
+"""
+Provisioning complet d'infrastructure OpenStack
+Usage: ./openstack-provision.py --action create --prefix myapp --count 3
+"""
+import openstack
+import argparse
+import sys
+import time
+from typing import List, Dict
+
+class OpenStackProvisioner:
+    """Provisioning automatisé OpenStack"""
+
+    def __init__(self, cloud: str = 'mycloud'):
+        self.conn = openstack.connect(cloud=cloud)
+        print(f"Connected to OpenStack cloud: {cloud}")
+
+    def create_network_stack(self, prefix: str) -> Dict:
+        """Crée réseau, subnet, routeur"""
+        print(f"\n=== Creating network stack: {prefix} ===")
+
+        # Réseau
+        network = self.conn.network.create_network(
+            name=f'{prefix}-net'
+        )
+        print(f"✅ Network created: {network.id}")
+
+        # Subnet
+        subnet = self.conn.network.create_subnet(
+            name=f'{prefix}-subnet',
+            network_id=network.id,
+            ip_version=4,
+            cidr='192.168.100.0/24',
+            gateway_ip='192.168.100.1',
+            dns_nameservers=['8.8.8.8', '8.8.4.4']
+        )
+        print(f"✅ Subnet created: {subnet.id}")
+
+        # Routeur
+        external_net = self.conn.network.find_network('external-net')
+        router = self.conn.network.create_router(
+            name=f'{prefix}-router',
+            external_gateway_info={'network_id': external_net.id}
+        )
+        self.conn.network.add_interface_to_router(router, subnet_id=subnet.id)
+        print(f"✅ Router created: {router.id}")
+
+        return {
+            'network': network,
+            'subnet': subnet,
+            'router': router,
+            'external_net': external_net
+        }
+
+    def create_security_group(self, prefix: str) -> object:
+        """Crée un security group avec règles standard"""
+        print(f"\n=== Creating security group: {prefix}-sg ===")
+
+        sg = self.conn.network.create_security_group(
+            name=f'{prefix}-sg',
+            description=f'Security group for {prefix}'
+        )
+
+        # Règles standards
+        rules = [
+            {'protocol': 'tcp', 'port_min': 22, 'port_max': 22, 'desc': 'SSH'},
+            {'protocol': 'tcp', 'port_min': 80, 'port_max': 80, 'desc': 'HTTP'},
+            {'protocol': 'tcp', 'port_min': 443, 'port_max': 443, 'desc': 'HTTPS'},
+            {'protocol': 'icmp', 'port_min': None, 'port_max': None, 'desc': 'ICMP'}
+        ]
+
+        for rule in rules:
+            rule_params = {
+                'security_group_id': sg.id,
+                'direction': 'ingress',
+                'protocol': rule['protocol'],
+                'remote_ip_prefix': '0.0.0.0/0'
+            }
+            if rule['port_min']:
+                rule_params['port_range_min'] = rule['port_min']
+                rule_params['port_range_max'] = rule['port_max']
+
+            self.conn.network.create_security_group_rule(**rule_params)
+            print(f"  ✅ Rule added: {rule['desc']}")
+
+        return sg
+
+    def create_instances(self, prefix: str, count: int, network_id: str,
+                        sg_name: str, external_net_id: str,
+                        user_data: str = None) -> List[Dict]:
+        """Crée N instances avec floating IPs"""
+        print(f"\n=== Creating {count} instances ===")
+
+        image = self.conn.compute.find_image('ubuntu-22.04')
+        flavor = self.conn.compute.find_flavor('m1.small')
+
+        instances = []
+
+        for i in range(1, count + 1):
+            name = f'{prefix}-{i:02d}'
+            print(f"\nCreating instance: {name}")
+
+            # Créer l'instance
+            server = self.conn.compute.create_server(
+                name=name,
+                image_id=image.id,
+                flavor_id=flavor.id,
+                networks=[{'uuid': network_id}],
+                security_groups=[{'name': sg_name}],
+                key_name='default-key',
+                user_data=user_data
+            )
+
+            # Attendre qu'elle soit ACTIVE
+            server = self.conn.compute.wait_for_server(server, status='ACTIVE', wait=300)
+            print(f"  ✅ Instance ACTIVE: {server.id}")
+
+            # Créer et attacher floating IP
+            fip = self.conn.network.create_ip(floating_network_id=external_net_id)
+            self.conn.compute.add_floating_ip_to_server(server, fip.floating_ip_address)
+            print(f"  ✅ Floating IP: {fip.floating_ip_address}")
+
+            instances.append({
+                'server': server,
+                'floating_ip': fip.floating_ip_address
+            })
+
+        return instances
+
+    def provision_full_stack(self, prefix: str, count: int, user_data_file: str = None):
+        """Provisioning complet"""
+        start_time = time.time()
+
+        # User data
+        user_data = None
+        if user_data_file:
+            with open(user_data_file, 'r') as f:
+                user_data = f.read()
+
+        # Créer le réseau
+        network_stack = self.create_network_stack(prefix)
+
+        # Créer le security group
+        sg = self.create_security_group(prefix)
+
+        # Créer les instances
+        instances = self.create_instances(
+            prefix=prefix,
+            count=count,
+            network_id=network_stack['network'].id,
+            sg_name=sg.name,
+            external_net_id=network_stack['external_net'].id,
+            user_data=user_data
+        )
+
+        elapsed = time.time() - start_time
+
+        print(f"\n=== Provisioning Complete ({elapsed:.1f}s) ===")
+        print("\nInstances:")
+        for inst in instances:
+            print(f"  - {inst['server'].name}: {inst['floating_ip']}")
+
+        # Générer commandes SSH
+        print("\nSSH commands:")
+        for inst in instances:
+            print(f"  ssh ubuntu@{inst['floating_ip']}")
+
+    def destroy_stack(self, prefix: str):
+        """Détruit toute l'infrastructure"""
+        print(f"\n=== Destroying stack: {prefix} ===")
+
+        # Serveurs
+        for server in self.conn.compute.servers():
+            if server.name.startswith(prefix):
+                print(f"Deleting server: {server.name}")
+                # Libérer floating IPs
+                for network_name, addresses in server.addresses.items():
+                    for addr in addresses:
+                        if addr.get('OS-EXT-IPS:type') == 'floating':
+                            fip = self.conn.network.find_ip(addr['addr'])
+                            if fip:
+                                self.conn.network.delete_ip(fip)
+                self.conn.compute.delete_server(server, wait=True)
+
+        # Security groups
+        for sg in self.conn.network.security_groups():
+            if sg.name.startswith(prefix):
+                print(f"Deleting security group: {sg.name}")
+                self.conn.network.delete_security_group(sg)
+
+        # Routeurs
+        for router in self.conn.network.routers():
+            if router.name.startswith(prefix):
+                print(f"Deleting router: {router.name}")
+                for port in self.conn.network.ports(device_id=router.id):
+                    if port.device_owner == 'network:router_interface':
+                        self.conn.network.remove_interface_from_router(
+                            router, port_id=port.id
+                        )
+                self.conn.network.delete_router(router)
+
+        # Réseaux
+        for network in self.conn.network.networks():
+            if network.name.startswith(prefix):
+                print(f"Deleting network: {network.name}")
+                self.conn.network.delete_network(network)
+
+        print("✅ Stack destroyed")
+
+    def list_stacks(self):
+        """Liste les stacks existantes (par préfixe de nommage)"""
+        print("\n=== Existing Stacks ===")
+
+        # Grouper par préfixe
+        prefixes = set()
+        for server in self.conn.compute.servers():
+            if '-' in server.name:
+                prefix = server.name.rsplit('-', 1)[0]
+                prefixes.add(prefix)
+
+        for prefix in sorted(prefixes):
+            servers = [s for s in self.conn.compute.servers()
+                      if s.name.startswith(prefix)]
+            print(f"\n{prefix}: {len(servers)} instances")
+            for server in servers:
+                print(f"  - {server.name}: {server.status}")
+
+def main():
+    parser = argparse.ArgumentParser(description='OpenStack Infrastructure Provisioning')
+    parser.add_argument('--action', choices=['create', 'destroy', 'list'], required=True)
+    parser.add_argument('--prefix', default='myapp', help='Resource prefix')
+    parser.add_argument('--count', type=int, default=1, help='Number of instances')
+    parser.add_argument('--cloud', default='mycloud', help='Cloud name from clouds.yaml')
+    parser.add_argument('--user-data', help='Cloud-init user data file')
+    args = parser.parse_args()
+
+    provisioner = OpenStackProvisioner(cloud=args.cloud)
+
+    try:
+        if args.action == 'create':
+            provisioner.provision_full_stack(args.prefix, args.count, args.user_data)
+        elif args.action == 'destroy':
+            confirm = input(f"Destroy stack '{args.prefix}'? (yes/no): ")
+            if confirm.lower() == 'yes':
+                provisioner.destroy_stack(args.prefix)
+            else:
+                print("Cancelled")
+        elif args.action == 'list':
+            provisioner.list_stacks()
+
+    except Exception as e:
+        print(f"\n❌ Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+if __name__ == '__main__':
+    main()
+```
+
+### Exemple de fichier user-data pour provisioning
+
+```yaml
+#cloud-config
+# user-data-web.yaml
+
+package_update: true
+packages:
+  - nginx
+  - curl
+
+write_files:
+  - path: /var/www/html/index.html
+    content: |
+      <!DOCTYPE html>
+      <html>
+      <head><title>Provisioned by OpenStack SDK</title></head>
+      <body>
+        <h1>Hello from OpenStack!</h1>
+        <p>This instance was provisioned automatically.</p>
+      </body>
+      </html>
+
+runcmd:
+  - systemctl enable nginx
+  - systemctl start nginx
+
+final_message: "Web server ready!"
+```
+
+### Usage des scripts
+
+```bash
+# Installation
+pip install openstacksdk
+
+# Créer une stack complète
+./openstack-provision.py --action create --prefix webapp --count 3 --user-data user-data-web.yaml
+
+# Lister les stacks
+./openstack-provision.py --action list
+
+# Détruire une stack
+./openstack-provision.py --action destroy --prefix webapp
+```
+
+> **PRA** : Ce script permet de provisionner rapidement une infrastructure complète (réseau, instances, floating IPs) avec cloud-init, idéal pour des environnements de dev/test ou des démos.
+
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Avez installé openstacksdk et réussi à vous connecter à OpenStack
+- [ ] Savez utiliser l'API de haut niveau pour gérer les ressources de base (servers, networks, volumes)
+- [ ] Comprenez la différence entre find, get et list pour récupérer des ressources
+- [ ] Avez écrit un script Python complet de provisioning d'infrastructure
+- [ ] Maîtrisez la gestion des erreurs et exceptions du SDK
+
 ---
 
 **Prochaine étape** : [[openstack-learning/03-utilisation/03-06-images-cloud-init]]

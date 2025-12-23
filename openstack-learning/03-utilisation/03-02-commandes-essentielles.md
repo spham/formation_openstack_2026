@@ -507,6 +507,337 @@ Avant de passer au module suivant, vérifiez que vous :
 - [OpenStack CLI Command Reference](https://docs.openstack.org/python-openstackclient/latest/cli/)
 - [OpenStack API Reference](https://docs.openstack.org/api-ref/)
 
+## Automatisation
+
+### Script bash : Fonctions utilitaires OpenStack
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Bibliothèque de fonctions OpenStack réutilisables
+# Usage: source openstack-functions.sh
+
+OPENRC_FILE="${OPENRC_FILE:-/etc/kolla/admin-openrc.sh}"
+
+# Charger les credentials
+load_credentials() {
+    if [ -f "$OPENRC_FILE" ]; then
+        source "$OPENRC_FILE"
+        echo "✅ Credentials loaded from $OPENRC_FILE"
+    else
+        echo "❌ OpenRC file not found: $OPENRC_FILE"
+        return 1
+    fi
+}
+
+# Créer une instance complète avec réseau
+create_instance() {
+    local name=$1
+    local image=${2:-ubuntu-22.04}
+    local flavor=${3:-m1.small}
+    local network=${4:-private-net}
+    local key=${5:-default-key}
+
+    echo "Creating instance: $name"
+    openstack server create \
+        --image "$image" \
+        --flavor "$flavor" \
+        --network "$network" \
+        --key-name "$key" \
+        --wait \
+        "$name"
+
+    echo "✅ Instance $name created"
+}
+
+# Attacher une floating IP à une instance
+attach_floating_ip() {
+    local server=$1
+    local pool=${2:-external-net}
+
+    echo "Creating floating IP from pool: $pool"
+    local fip=$(openstack floating ip create "$pool" -f value -c floating_ip_address)
+
+    echo "Attaching $fip to $server"
+    openstack server add floating ip "$server" "$fip"
+
+    echo "✅ Floating IP attached: $fip"
+    echo "$fip"
+}
+
+# Créer stack complète (réseau + instance + floating IP)
+create_stack() {
+    local prefix=$1
+    local count=${2:-1}
+
+    # Créer réseau
+    echo "=== Creating network stack: ${prefix} ==="
+
+    openstack network create "${prefix}-net"
+    openstack subnet create \
+        --network "${prefix}-net" \
+        --subnet-range 192.168.100.0/24 \
+        --gateway 192.168.100.1 \
+        --dns-nameserver 8.8.8.8 \
+        "${prefix}-subnet"
+
+    openstack router create "${prefix}-router"
+    openstack router set --external-gateway external-net "${prefix}-router"
+    openstack router add subnet "${prefix}-router" "${prefix}-subnet"
+
+    # Créer security group
+    local sg="${prefix}-sg"
+    openstack security group create --description "SG for $prefix" "$sg"
+    openstack security group rule create --protocol tcp --dst-port 22 "$sg"
+    openstack security group rule create --protocol tcp --dst-port 80 "$sg"
+    openstack security group rule create --protocol tcp --dst-port 443 "$sg"
+    openstack security group rule create --protocol icmp "$sg"
+
+    # Créer instances
+    for i in $(seq 1 "$count"); do
+        local instance="${prefix}-$(printf '%02d' $i)"
+        openstack server create \
+            --image ubuntu-22.04 \
+            --flavor m1.small \
+            --network "${prefix}-net" \
+            --security-group "$sg" \
+            --key-name default-key \
+            --wait \
+            "$instance"
+
+        # Attacher floating IP
+        local fip=$(openstack floating ip create external-net -f value -c floating_ip_address)
+        openstack server add floating ip "$instance" "$fip"
+        echo "✅ $instance -> $fip"
+    done
+
+    echo "✅ Stack $prefix created"
+}
+
+# Détruire une stack complète
+destroy_stack() {
+    local prefix=$1
+
+    echo "=== Destroying stack: ${prefix} ==="
+
+    # Supprimer les instances
+    for server in $(openstack server list --name "^${prefix}-" -f value -c ID); do
+        echo "Deleting server: $server"
+        # Libérer floating IPs
+        for fip in $(openstack floating ip list --server "$server" -f value -c ID); do
+            openstack floating ip delete "$fip"
+        done
+        openstack server delete --wait "$server"
+    done
+
+    # Supprimer security groups
+    for sg in $(openstack security group list --project admin -f value -c ID -c Name | grep "^[^ ]* ${prefix}-" | awk '{print $1}'); do
+        echo "Deleting security group: $sg"
+        openstack security group delete "$sg"
+    done
+
+    # Supprimer routeur
+    if openstack router show "${prefix}-router" &>/dev/null; then
+        openstack router remove subnet "${prefix}-router" "${prefix}-subnet" || true
+        openstack router delete "${prefix}-router"
+    fi
+
+    # Supprimer réseau
+    openstack network delete "${prefix}-net" || true
+
+    echo "✅ Stack $prefix destroyed"
+}
+
+# Lister les ressources d'un projet
+list_resources() {
+    echo "=== Project Resources ==="
+    echo ""
+    echo "Servers:"
+    openstack server list -c Name -c Status -c Networks
+    echo ""
+    echo "Networks:"
+    openstack network list -c Name -c Subnets
+    echo ""
+    echo "Floating IPs:"
+    openstack floating ip list -c "Floating IP Address" -c "Fixed IP Address" -c Status
+    echo ""
+    echo "Volumes:"
+    openstack volume list -c Name -c Status -c Size
+}
+
+# Exemple d'utilisation
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+    load_credentials
+
+    case "${1:-}" in
+        create)
+            create_stack "${2:-test}" "${3:-1}"
+            ;;
+        destroy)
+            destroy_stack "${2:-test}"
+            ;;
+        list)
+            list_resources
+            ;;
+        *)
+            echo "Usage: $0 {create|destroy|list} [prefix] [count]"
+            exit 1
+            ;;
+    esac
+fi
+```
+
+### Script Python : Opérations courantes avec openstacksdk
+
+```python
+#!/usr/bin/env python3
+"""
+Opérations OpenStack courantes via SDK
+"""
+import openstack
+import argparse
+from typing import List, Dict
+
+def create_server_with_fip(conn, name: str, image: str = 'ubuntu-22.04',
+                           flavor: str = 'm1.small', network: str = 'private-net') -> Dict:
+    """Crée une instance avec floating IP"""
+    print(f"Creating server: {name}")
+
+    # Trouver les ressources
+    image_obj = conn.compute.find_image(image)
+    flavor_obj = conn.compute.find_flavor(flavor)
+    network_obj = conn.network.find_network(network)
+
+    # Créer l'instance
+    server = conn.compute.create_server(
+        name=name,
+        image_id=image_obj.id,
+        flavor_id=flavor_obj.id,
+        networks=[{'uuid': network_obj.id}],
+        key_name='default-key'
+    )
+
+    # Attendre qu'elle soit active
+    server = conn.compute.wait_for_server(server, status='ACTIVE', wait=300)
+    print(f"✅ Server {name} is ACTIVE")
+
+    # Créer et attacher floating IP
+    external_net = conn.network.find_network('external-net')
+    fip = conn.network.create_ip(floating_network_id=external_net.id)
+    conn.compute.add_floating_ip_to_server(server, fip.floating_ip_address)
+
+    print(f"✅ Floating IP attached: {fip.floating_ip_address}")
+
+    return {
+        'server': server,
+        'floating_ip': fip.floating_ip_address
+    }
+
+def cleanup_project(conn, dry_run: bool = True):
+    """Nettoie les ressources orphelines"""
+    print("=== Cleanup Resources ===")
+
+    # Floating IPs non utilisées
+    unused_fips = [
+        fip for fip in conn.network.ips()
+        if fip.status == 'DOWN'
+    ]
+
+    if unused_fips:
+        print(f"\nUnused Floating IPs: {len(unused_fips)}")
+        for fip in unused_fips:
+            print(f"  - {fip.floating_ip_address}")
+            if not dry_run:
+                conn.network.delete_ip(fip)
+
+    # Volumes detached
+    detached_volumes = [
+        vol for vol in conn.block_storage.volumes()
+        if vol.status == 'available'
+    ]
+
+    if detached_volumes:
+        print(f"\nDetached Volumes: {len(detached_volumes)}")
+        for vol in detached_volumes:
+            print(f"  - {vol.name} ({vol.size}GB)")
+            if not dry_run:
+                conn.block_storage.delete_volume(vol)
+
+    # Serveurs en ERROR
+    error_servers = [
+        srv for srv in conn.compute.servers()
+        if srv.status == 'ERROR'
+    ]
+
+    if error_servers:
+        print(f"\nServers in ERROR: {len(error_servers)}")
+        for srv in error_servers:
+            print(f"  - {srv.name}")
+            if not dry_run:
+                conn.compute.delete_server(srv)
+
+    if dry_run:
+        print("\n⚠️  Dry-run mode. Use --no-dry-run to actually delete.")
+    else:
+        print("\n✅ Cleanup complete!")
+
+def list_quota_usage(conn):
+    """Affiche l'utilisation des quotas"""
+    print("=== Quota Usage ===\n")
+
+    # Compute
+    limits = conn.compute.get_limits()
+    print("Compute:")
+    print(f"  Instances: {limits['absolute']['totalInstancesUsed']}/{limits['absolute']['maxTotalInstances']}")
+    print(f"  Cores: {limits['absolute']['totalCoresUsed']}/{limits['absolute']['maxTotalCores']}")
+    print(f"  RAM: {limits['absolute']['totalRAMUsed']}/{limits['absolute']['maxTotalRAMSize']} MB")
+
+    # Network
+    networks = list(conn.network.networks())
+    print(f"\nNetwork:")
+    print(f"  Networks: {len(networks)}")
+
+    # Volume
+    volumes = list(conn.block_storage.volumes())
+    total_size = sum(v.size for v in volumes)
+    print(f"\nVolume:")
+    print(f"  Volumes: {len(volumes)}")
+    print(f"  Total Size: {total_size} GB")
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('action', choices=['create', 'cleanup', 'quota'])
+    parser.add_argument('--cloud', default='mycloud')
+    parser.add_argument('--name', help='Server name (for create)')
+    parser.add_argument('--no-dry-run', action='store_true', help='Actually delete (for cleanup)')
+    args = parser.parse_args()
+
+    conn = openstack.connect(cloud=args.cloud)
+
+    if args.action == 'create':
+        if not args.name:
+            parser.error('--name required for create')
+        create_server_with_fip(conn, args.name)
+
+    elif args.action == 'cleanup':
+        cleanup_project(conn, dry_run=not args.no_dry_run)
+
+    elif args.action == 'quota':
+        list_quota_usage(conn)
+```
+
+> **PRA** : Ces scripts fournissent des fonctions réutilisables pour les opérations OpenStack courantes, permettant de créer rapidement des stacks complètes ou de nettoyer les ressources orphelines.
+
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez créer une instance avec toutes les options de base (image, flavor, network, keypair)
+- [ ] Comprenez les différences entre stop, reboot, suspend et pause
+- [ ] Savez créer un réseau complet (network, subnet, router, floating IP)
+- [ ] Maîtrisez la création et l'attachement de volumes
+- [ ] Savez configurer des security groups avec des règles personnalisées
+
 ---
 
 **Prochaine étape** : [[openstack-learning/03-utilisation/03-03-filtrage-formatage]]

@@ -515,6 +515,140 @@ mysql_global_status_threads_connected
 - [Grafana Dashboards](https://grafana.com/grafana/dashboards/)
 - [PromQL Cheat Sheet](https://promlabs.com/promql-cheat-sheet/)
 
+## Automatisation
+
+### Stack Prometheus complète avec Docker Compose
+
+```yaml
+# docker-compose-monitoring.yml
+
+version: '3.8'
+
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus/rules:/etc/prometheus/rules
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+    networks:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    networks:
+      - monitoring
+    depends_on:
+      - prometheus
+
+  alertmanager:
+    image: prom/alertmanager:latest
+    container_name: alertmanager
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml
+      - alertmanager_data:/alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    ports:
+      - "9093:9093"
+    restart: unless-stopped
+    networks:
+      - monitoring
+
+  node-exporter:
+    image: prom/node-exporter:latest
+    container_name: node-exporter
+    command:
+      - '--path.procfs=/host/proc'
+      - '--path.sysfs=/host/sys'
+      - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/rootfs:ro
+    ports:
+      - "9100:9100"
+    restart: unless-stopped
+    networks:
+      - monitoring
+
+volumes:
+  prometheus_data:
+  grafana_data:
+  alertmanager_data:
+
+networks:
+  monitoring:
+    driver: bridge
+```
+
+```bash
+#!/bin/bash
+# deploy-monitoring.sh - Déploiement automatisé de la stack monitoring
+
+set -euo pipefail
+
+MONITORING_DIR="/opt/monitoring"
+GRAFANA_PASSWORD=$(openssl rand -base64 16)
+
+# Créer la structure
+mkdir -p ${MONITORING_DIR}/{prometheus,grafana,alertmanager}
+mkdir -p ${MONITORING_DIR}/prometheus/rules
+mkdir -p ${MONITORING_DIR}/grafana/{provisioning/datasources,provisioning/dashboards,dashboards}
+
+# Copier les configs
+cp prometheus.yml ${MONITORING_DIR}/prometheus/
+cp alertmanager.yml ${MONITORING_DIR}/alertmanager/
+cp rules/*.yml ${MONITORING_DIR}/prometheus/rules/
+
+# Provisionner Grafana datasource
+cat > ${MONITORING_DIR}/grafana/provisioning/datasources/prometheus.yml << EOF
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+EOF
+
+# Déployer
+cd ${MONITORING_DIR}
+echo "GRAFANA_PASSWORD=${GRAFANA_PASSWORD}" > .env
+docker-compose -f docker-compose-monitoring.yml up -d
+
+echo "Monitoring stack déployée!"
+echo "Grafana: http://localhost:3000 (admin/${GRAFANA_PASSWORD})"
+echo "Prometheus: http://localhost:9090"
+echo "Alertmanager: http://localhost:9093"
+```
+
+> **PRA** : Cette stack permet de démarrer le monitoring rapidement en cas de reconstruction du cluster. Les configs sont versionnées et reproductibles.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-02-logging-centralise]]

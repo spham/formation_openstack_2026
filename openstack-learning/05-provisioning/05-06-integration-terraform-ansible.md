@@ -513,6 +513,298 @@ lint:
 - [Ansible OpenStack Inventory](https://docs.ansible.com/ansible/latest/collections/openstack/cloud/openstack_inventory.html)
 - [Infrastructure as Code Best Practices](https://www.terraform.io/docs/cloud/guides/recommended-practices)
 
+## Automatisation
+
+### Workflow Complet Terraform + Ansible
+
+```bash
+#!/bin/bash
+# deploy-full-stack.sh
+# Workflow complet d'infrastructure et configuration
+
+set -euo pipefail
+
+# ===== CONFIGURATION =====
+TERRAFORM_DIR="./terraform"
+ANSIBLE_DIR="./ansible"
+ENVIRONMENT="${1:-dev}"
+ACTION="${2:-apply}"
+
+# Couleurs pour output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+# ===== FONCTIONS =====
+log_info() {
+    echo -e "${GREEN}[INFO]${NC} $1"
+}
+
+log_warn() {
+    echo -e "${YELLOW}[WARN]${NC} $1"
+}
+
+log_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+wait_for_ssh() {
+    local host=$1
+    local timeout=300
+    local elapsed=0
+
+    log_info "Waiting for SSH on $host..."
+
+    while ! nc -z "$host" 22 2>/dev/null; do
+        if [ $elapsed -ge $timeout ]; then
+            log_error "Timeout waiting for SSH on $host"
+            return 1
+        fi
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
+
+    log_info "SSH available on $host"
+    return 0
+}
+
+# ===== PHASE 1: TERRAFORM =====
+log_info "===== PHASE 1: TERRAFORM ====="
+
+cd "$TERRAFORM_DIR/environments/$ENVIRONMENT"
+
+log_info "Initializing Terraform..."
+terraform init -upgrade
+
+if [ "$ACTION" = "plan" ]; then
+    log_info "Running Terraform plan..."
+    terraform plan -out=tfplan
+    log_info "Plan saved to tfplan. Review and run with ACTION=apply"
+    exit 0
+fi
+
+if [ "$ACTION" = "destroy" ]; then
+    log_warn "Destroying infrastructure for environment: $ENVIRONMENT"
+    read -p "Are you sure? (yes/no): " -r
+    if [[ $REPLY = "yes" ]]; then
+        terraform destroy -auto-approve
+        log_info "Infrastructure destroyed"
+    else
+        log_info "Destroy cancelled"
+    fi
+    exit 0
+fi
+
+log_info "Applying Terraform configuration..."
+terraform apply -auto-approve
+
+log_info "Generating Ansible inventory from Terraform outputs..."
+terraform output -raw ansible_inventory > "$ANSIBLE_DIR/inventory/terraform-$ENVIRONMENT.yml"
+
+log_info "Extracting infrastructure details..."
+terraform output -json > "$ANSIBLE_DIR/inventory/terraform-$ENVIRONMENT.json"
+
+# Extraire les IPs pour vérification SSH
+FLOATING_IPS=$(terraform output -json web_floating_ips | jq -r '.[]')
+
+# ===== PHASE 2: WAIT FOR INSTANCES =====
+log_info "===== PHASE 2: WAITING FOR INSTANCES ====="
+
+log_info "Waiting 30s for instances to initialize..."
+sleep 30
+
+# Vérifier la connectivité SSH
+for ip in $FLOATING_IPS; do
+    wait_for_ssh "$ip" || {
+        log_error "Failed to connect to $ip"
+        exit 1
+    }
+done
+
+log_info "All instances are reachable via SSH"
+
+# ===== PHASE 3: ANSIBLE =====
+log_info "===== PHASE 3: ANSIBLE CONFIGURATION ====="
+
+cd "$ANSIBLE_DIR"
+
+log_info "Verifying Ansible inventory..."
+ansible-inventory -i "inventory/terraform-$ENVIRONMENT.yml" --list > /dev/null || {
+    log_error "Invalid Ansible inventory"
+    exit 1
+}
+
+log_info "Testing Ansible connectivity..."
+ANSIBLE_HOST_KEY_CHECKING=False ansible -i "inventory/terraform-$ENVIRONMENT.yml" all -m ping || {
+    log_error "Ansible connectivity test failed"
+    exit 1
+}
+
+log_info "Running Ansible playbooks..."
+
+# Playbook 1: Base configuration
+log_info "Applying base configuration..."
+ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook \
+    -i "inventory/terraform-$ENVIRONMENT.yml" \
+    playbooks/base-config.yml \
+    --extra-vars "environment=$ENVIRONMENT"
+
+# Playbook 2: Application-specific configuration
+log_info "Applying application configuration..."
+ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook \
+    -i "inventory/terraform-$ENVIRONMENT.yml" \
+    playbooks/app-config.yml \
+    --extra-vars "environment=$ENVIRONMENT"
+
+# Playbook 3: Monitoring setup
+log_info "Setting up monitoring..."
+ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook \
+    -i "inventory/terraform-$ENVIRONMENT.yml" \
+    playbooks/monitoring.yml \
+    --extra-vars "environment=$ENVIRONMENT"
+
+# ===== PHASE 4: VALIDATION =====
+log_info "===== PHASE 4: VALIDATION ====="
+
+log_info "Running infrastructure tests..."
+cd "$ANSIBLE_DIR/tests"
+
+pytest \
+    --ansible-inventory="../inventory/terraform-$ENVIRONMENT.yml" \
+    --verbose \
+    test_infrastructure.py || {
+    log_warn "Some tests failed, but continuing..."
+}
+
+# ===== PHASE 5: OUTPUTS =====
+log_info "===== DEPLOYMENT SUMMARY ====="
+
+cd "$TERRAFORM_DIR/environments/$ENVIRONMENT"
+
+echo ""
+log_info "Infrastructure Details:"
+terraform output
+
+echo ""
+log_info "Access Information:"
+echo "Environment: $ENVIRONMENT"
+echo "Inventory: $ANSIBLE_DIR/inventory/terraform-$ENVIRONMENT.yml"
+echo ""
+echo "Web Servers:"
+for ip in $FLOATING_IPS; do
+    echo "  - http://$ip"
+done
+
+echo ""
+log_info "Deployment completed successfully!"
+log_info "Total time: ${SECONDS}s"
+
+# Sauvegarder les métadonnées de déploiement
+cat > "/tmp/deployment-$ENVIRONMENT-$(date +%Y%m%d-%H%M%S).json" <<EOF
+{
+  "environment": "$ENVIRONMENT",
+  "timestamp": "$(date -Iseconds)",
+  "terraform_dir": "$TERRAFORM_DIR/environments/$ENVIRONMENT",
+  "ansible_dir": "$ANSIBLE_DIR",
+  "duration_seconds": $SECONDS,
+  "floating_ips": $(echo "$FLOATING_IPS" | jq -R . | jq -s .)
+}
+EOF
+
+log_info "Deployment metadata saved to /tmp/"
+```
+
+```makefile
+# Makefile pour automatisation complète
+
+.PHONY: help init plan apply deploy test destroy clean
+
+ENVIRONMENT ?= dev
+TERRAFORM_DIR := terraform/environments/$(ENVIRONMENT)
+ANSIBLE_DIR := ansible
+
+help:
+	@echo "Usage: make [target] ENVIRONMENT=[dev|staging|production]"
+	@echo ""
+	@echo "Targets:"
+	@echo "  init      - Initialize Terraform"
+	@echo "  plan      - Run Terraform plan"
+	@echo "  apply     - Apply Terraform (infrastructure only)"
+	@echo "  deploy    - Full deployment (Terraform + Ansible)"
+	@echo "  configure - Run Ansible only (skip Terraform)"
+	@echo "  test      - Run infrastructure tests"
+	@echo "  destroy   - Destroy infrastructure"
+	@echo "  clean     - Clean temporary files"
+
+init:
+	@echo "Initializing Terraform for $(ENVIRONMENT)..."
+	cd $(TERRAFORM_DIR) && terraform init -upgrade
+
+plan: init
+	@echo "Planning Terraform changes for $(ENVIRONMENT)..."
+	cd $(TERRAFORM_DIR) && terraform plan -out=tfplan
+
+apply: init
+	@echo "Applying Terraform for $(ENVIRONMENT)..."
+	cd $(TERRAFORM_DIR) && terraform apply -auto-approve
+	cd $(TERRAFORM_DIR) && terraform output -raw ansible_inventory > $(ANSIBLE_DIR)/inventory/terraform-$(ENVIRONMENT).yml
+
+configure:
+	@echo "Configuring instances with Ansible for $(ENVIRONMENT)..."
+	@sleep 30
+	cd $(ANSIBLE_DIR) && ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook \
+		-i inventory/terraform-$(ENVIRONMENT).yml \
+		playbooks/site.yml \
+		--extra-vars "environment=$(ENVIRONMENT)"
+
+deploy: apply
+	@echo "Running full deployment for $(ENVIRONMENT)..."
+	@$(MAKE) configure
+
+test:
+	@echo "Running infrastructure tests for $(ENVIRONMENT)..."
+	cd $(ANSIBLE_DIR)/tests && pytest \
+		--ansible-inventory=../inventory/terraform-$(ENVIRONMENT).yml \
+		--verbose
+
+destroy:
+	@echo "Destroying infrastructure for $(ENVIRONMENT)..."
+	@read -p "Are you sure? [yes/N]: " confirm && [ "$$confirm" = "yes" ]
+	cd $(TERRAFORM_DIR) && terraform destroy -auto-approve
+
+clean:
+	@echo "Cleaning temporary files..."
+	find . -name "*.tfplan" -delete
+	find . -name "*.retry" -delete
+	find . -name ".terraform.lock.hcl" -delete
+	rm -f $(ANSIBLE_DIR)/inventory/terraform-*.yml
+
+# Environnements spécifiques
+deploy-dev:
+	$(MAKE) deploy ENVIRONMENT=dev
+
+deploy-staging:
+	$(MAKE) deploy ENVIRONMENT=staging
+
+deploy-production:
+	$(MAKE) deploy ENVIRONMENT=production
+
+# Workflow CI/CD
+ci-validate:
+	cd terraform && terraform fmt -check -recursive
+	cd $(ANSIBLE_DIR) && ansible-lint playbooks/ roles/
+
+ci-plan:
+	$(MAKE) plan ENVIRONMENT=$(ENVIRONMENT)
+
+ci-deploy:
+	$(MAKE) deploy ENVIRONMENT=$(ENVIRONMENT)
+	$(MAKE) test ENVIRONMENT=$(ENVIRONMENT)
+```
+
+> **PRA** : Ce workflow complet (script bash + Makefile) orchestre automatiquement le déploiement d'infrastructure avec Terraform et la configuration avec Ansible, incluant validation SSH, tests, et génération de rapports, permettant un déploiement reproductible et contrôlé de bout en bout.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

@@ -422,6 +422,152 @@ flowchart TD
 - [Kolla-Ansible Multi-node](https://docs.openstack.org/kolla-ansible/latest/user/multinode.html)
 - [Ceph Scaling](https://docs.ceph.com/en/latest/rados/operations/add-or-rm-osds/)
 
+## Automatisation
+
+### Playbook Ansible - Ajout Compute Node
+
+```yaml
+---
+# add-compute-node.yml - Playbook pour ajouter un compute node automatiquement
+
+- name: Ajout d'un nouveau compute node OpenStack
+  hosts: localhost
+  gather_facts: no
+  vars:
+    new_compute_host: "{{ compute_hostname }}"
+    new_compute_ip: "{{ compute_ip }}"
+    inventory_file: "/etc/kolla/inventory"
+    ssh_user: "ubuntu"
+
+  tasks:
+    - name: Vérifier les paramètres
+      fail:
+        msg: "Usage: ansible-playbook add-compute-node.yml -e compute_hostname=compute-04 -e compute_ip=10.0.0.14"
+      when: new_compute_host is not defined or new_compute_ip is not defined
+
+    - name: Tester la connectivité SSH
+      command: ssh -o StrictHostKeyChecking=no {{ ssh_user }}@{{ new_compute_ip }} hostname
+      register: ssh_test
+      failed_when: ssh_test.rc != 0
+
+    - name: Ajouter l'hôte à l'inventaire Kolla
+      blockinfile:
+        path: "{{ inventory_file }}"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - {{ new_compute_host }}"
+        block: |
+          {{ new_compute_host }} ansible_host={{ new_compute_ip }} ansible_user={{ ssh_user }}
+        insertafter: '^\[compute\]'
+      register: inventory_updated
+
+    - name: Installer les prérequis sur le nouveau nœud
+      shell: |
+        ssh {{ ssh_user }}@{{ new_compute_ip }} << 'EOF'
+        sudo apt-get update
+        sudo apt-get install -y python3 python3-pip docker.io
+        sudo systemctl enable docker
+        sudo systemctl start docker
+        sudo usermod -aG docker {{ ssh_user }}
+
+        # Configuration réseau
+        sudo modprobe 8021q
+        echo "8021q" | sudo tee -a /etc/modules
+
+        # Optimisations kernel
+        cat << 'SYSCTL' | sudo tee /etc/sysctl.d/99-openstack.conf
+        net.ipv4.ip_forward = 1
+        net.bridge.bridge-nf-call-iptables = 1
+        net.bridge.bridge-nf-call-ip6tables = 1
+        vm.swappiness = 0
+        SYSCTL
+        sudo sysctl -p /etc/sysctl.d/99-openstack.conf
+        EOF
+      when: inventory_updated.changed
+
+    - name: Bootstrap du nouveau nœud avec Kolla-Ansible
+      command: kolla-ansible -i {{ inventory_file }} bootstrap-servers --limit {{ new_compute_host }}
+      register: bootstrap_result
+
+    - name: Prechecks Kolla-Ansible
+      command: kolla-ansible -i {{ inventory_file }} prechecks --limit {{ new_compute_host }}
+      register: precheck_result
+
+    - name: Déployer OpenStack sur le nouveau nœud
+      command: kolla-ansible -i {{ inventory_file }} deploy --limit {{ new_compute_host }}
+      register: deploy_result
+
+    - name: Attendre que le service Nova soit prêt
+      pause:
+        seconds: 30
+
+    - name: Découvrir le nouveau hyperviseur dans Nova
+      shell: |
+        source /etc/kolla/admin-openrc.sh
+        docker exec nova_conductor nova-manage cell_v2 discover_hosts --verbose
+      register: discover_result
+
+    - name: Vérifier l'ajout du compute node
+      shell: |
+        source /etc/kolla/admin-openrc.sh
+        openstack compute service list --host {{ new_compute_host }}
+        openstack hypervisor show {{ new_compute_host }}
+      register: verify_result
+
+    - name: Afficher le résumé
+      debug:
+        msg:
+          - "==========================================="
+          - "Compute node ajouté avec succès!"
+          - "Hostname: {{ new_compute_host }}"
+          - "IP: {{ new_compute_ip }}"
+          - "Services: {{ verify_result.stdout_lines }}"
+          - "==========================================="
+
+- name: Test de création d'instance sur le nouveau nœud
+  hosts: localhost
+  gather_facts: no
+  tasks:
+    - name: Créer une instance de test
+      shell: |
+        source /etc/kolla/admin-openrc.sh
+        TEST_NET=$(openstack network list -f value -c ID | head -1)
+        openstack server create \
+          --image cirros \
+          --flavor m1.tiny \
+          --network ${TEST_NET} \
+          --availability-zone nova:{{ new_compute_host }} \
+          test-{{ new_compute_host }}-$(date +%s) \
+          --wait
+      register: test_instance
+
+    - name: Vérifier l'instance
+      debug:
+        msg: "Instance de test créée: {{ test_instance.stdout }}"
+```
+
+```bash
+#!/bin/bash
+# Wrapper script pour utiliser le playbook
+
+COMPUTE_HOSTNAME=$1
+COMPUTE_IP=$2
+
+if [ -z "${COMPUTE_HOSTNAME}" ] || [ -z "${COMPUTE_IP}" ]; then
+    echo "Usage: $0 <compute-hostname> <compute-ip>"
+    echo "Example: $0 compute-04 10.0.0.14"
+    exit 1
+fi
+
+# Exécuter le playbook
+ansible-playbook /opt/playbooks/add-compute-node.yml \
+    -e compute_hostname=${COMPUTE_HOSTNAME} \
+    -e compute_ip=${COMPUTE_IP} \
+    -v
+
+echo "Compute node ${COMPUTE_HOSTNAME} ajouté!"
+```
+
+> **PRA** : Ce playbook Ansible automatise complètement l'ajout d'un compute node, de la préparation à la vérification. Il permet de scaler rapidement le cluster en cas de besoin de capacité supplémentaire ou de remplacement d'un nœud défaillant.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-06-troubleshooting-reseau]]

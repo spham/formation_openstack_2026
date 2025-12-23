@@ -551,6 +551,264 @@ rsync -avz site/ docs-server:/var/www/docs/
 - [Runbook Best Practices](https://www.atlassian.com/incident-management/kpis/runbooks)
 - [Post-Mortem Template](https://sre.google/sre-book/postmortem-culture/)
 
+## Automatisation
+
+### Template de Runbook Automatisé
+
+```bash
+#!/bin/bash
+# runbook-generator.sh - Générateur de runbook automatisé
+
+RUNBOOK_NAME=$1
+RUNBOOK_DIR="/opt/runbooks"
+
+if [ -z "${RUNBOOK_NAME}" ]; then
+    echo "Usage: $0 <runbook-name>"
+    exit 1
+fi
+
+RUNBOOK_FILE="${RUNBOOK_DIR}/${RUNBOOK_NAME}.md"
+
+# Créer le runbook à partir du template
+cat > ${RUNBOOK_FILE} << 'EOF'
+# Runbook: ${RUNBOOK_TITLE}
+
+## Metadata
+- **Version**: 1.0
+- **Dernière mise à jour**: $(date +%Y-%m-%d)
+- **Auteur**: DevOps Team
+- **Tags**: #openstack #ops
+
+## Description
+[Description courte du runbook]
+
+## Quand utiliser ce runbook
+- Condition 1
+- Condition 2
+
+## Prérequis
+- [ ] Accès SSH aux controllers
+- [ ] Credentials admin OpenStack
+- [ ] Accès au monitoring
+
+## Impact
+- **Services affectés**: [Liste]
+- **Downtime estimé**: X minutes
+- **Risque**: Faible/Moyen/Élevé
+
+## Procédure Automatisée
+
+### Script de diagnostic
+```bash
+#!/bin/bash
+# diagnostic-${RUNBOOK_NAME}.sh
+
+set -euo pipefail
+
+source /etc/kolla/admin-openrc.sh
+
+# Étape 1: Vérifications
+echo "=== Diagnostic ${RUNBOOK_NAME} ==="
+
+# Ajouter les commandes de diagnostic ici
+
+# Rapport
+echo "Diagnostic terminé"
+```
+
+### Script de résolution
+```bash
+#!/bin/bash
+# fix-${RUNBOOK_NAME}.sh
+
+set -euo pipefail
+
+source /etc/kolla/admin-openrc.sh
+
+# Étape 1: Backup
+echo "Creating backup..."
+
+# Étape 2: Fix
+echo "Applying fix..."
+
+# Étape 3: Vérification
+echo "Verifying fix..."
+
+echo "Fix completed"
+```
+
+## Vérification
+Comment vérifier que la procédure a réussi:
+1. Check 1: \`command\`
+2. Check 2: \`command\`
+
+## Rollback
+Si la procédure échoue:
+```bash
+#!/bin/bash
+# rollback-${RUNBOOK_NAME}.sh
+```
+
+## Troubleshooting
+### Problème 1
+**Symptôme**: ...
+**Cause**: ...
+**Solution**: ...
+
+## Historique
+| Date | Version | Changement | Auteur |
+|------|---------|------------|--------|
+| $(date +%Y-%m-%d) | 1.0 | Création | Script |
+EOF
+
+# Remplacer les variables
+sed -i "s/\${RUNBOOK_NAME}/${RUNBOOK_NAME}/g" ${RUNBOOK_FILE}
+sed -i "s/\${RUNBOOK_TITLE}/$(echo ${RUNBOOK_NAME} | tr '_' ' ' | tr '-' ' ' | awk '{for(i=1;i<=NF;i++) $i=toupper(substr($i,1,1)) tolower(substr($i,2))}1')/g" ${RUNBOOK_FILE}
+
+echo "Runbook créé: ${RUNBOOK_FILE}"
+echo "Éditez le fichier pour ajouter le contenu spécifique"
+```
+
+### Script de Génération de Documentation Auto
+
+```python
+#!/usr/bin/env python3
+# doc-generator.py - Génère la documentation depuis les scripts ops
+
+import os
+import re
+import json
+from datetime import datetime
+
+SCRIPTS_DIR = "/opt/scripts"
+DOCS_DIR = "/opt/docs/scripts"
+
+def extract_metadata(script_path):
+    """Extrait les métadonnées d'un script bash"""
+    metadata = {
+        'name': os.path.basename(script_path),
+        'description': '',
+        'usage': '',
+        'parameters': [],
+        'examples': []
+    }
+
+    with open(script_path, 'r') as f:
+        content = f.read()
+
+        # Description (premier commentaire après shebang)
+        desc_match = re.search(r'#!/bin/bash\n# (.*?)\n\n', content, re.DOTALL)
+        if desc_match:
+            metadata['description'] = desc_match.group(1).replace('# ', '').strip()
+
+        # Usage
+        usage_match = re.search(r'echo "Usage: (.*?)"', content)
+        if usage_match:
+            metadata['usage'] = usage_match.group(1)
+
+        # Parameters
+        param_matches = re.findall(r'(\w+)=\$\{(\d+):-([^}]*)?\}', content)
+        for match in param_matches:
+            metadata['parameters'].append({
+                'name': match[0],
+                'position': int(match[1]),
+                'default': match[2]
+            })
+
+        # Examples
+        example_matches = re.findall(r'# Example: (.*?)$', content, re.MULTILINE)
+        metadata['examples'] = example_matches
+
+    return metadata
+
+def generate_markdown(metadata):
+    """Génère le Markdown depuis les métadonnées"""
+    md = f"""# {metadata['name']}
+
+## Description
+{metadata['description']}
+
+## Usage
+```bash
+{metadata['usage']}
+```
+
+## Paramètres
+"""
+
+    if metadata['parameters']:
+        md += "| Nom | Position | Défaut |\n"
+        md += "|-----|----------|--------|\n"
+        for param in metadata['parameters']:
+            md += f"| {param['name']} | {param['position']} | {param.get('default', 'N/A')} |\n"
+    else:
+        md += "Aucun paramètre\n"
+
+    if metadata['examples']:
+        md += "\n## Exemples\n\n"
+        for example in metadata['examples']:
+            md += f"```bash\n{example}\n```\n\n"
+
+    md += f"\n---\n*Généré automatiquement le {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}*\n"
+
+    return md
+
+def main():
+    """Génère la documentation pour tous les scripts"""
+    os.makedirs(DOCS_DIR, exist_ok=True)
+
+    scripts = []
+    for filename in os.listdir(SCRIPTS_DIR):
+        if filename.endswith('.sh'):
+            script_path = os.path.join(SCRIPTS_DIR, filename)
+            print(f"Processing {filename}...")
+
+            metadata = extract_metadata(script_path)
+            scripts.append(metadata)
+
+            # Générer le markdown
+            md_content = generate_markdown(metadata)
+            md_path = os.path.join(DOCS_DIR, f"{filename}.md")
+
+            with open(md_path, 'w') as f:
+                f.write(md_content)
+
+    # Générer l'index
+    index_md = "# Scripts OpenStack\n\n"
+    index_md += "Liste des scripts d'opérations disponibles:\n\n"
+
+    for script in sorted(scripts, key=lambda x: x['name']):
+        index_md += f"- [{script['name']}]({script['name']}.md) - {script['description'][:80]}\n"
+
+    with open(os.path.join(DOCS_DIR, 'index.md'), 'w') as f:
+        f.write(index_md)
+
+    print(f"\nDocumentation générée dans {DOCS_DIR}")
+    print(f"Total de scripts documentés: {len(scripts)}")
+
+if __name__ == '__main__':
+    main()
+```
+
+```bash
+#!/bin/bash
+# Automatisation de la génération de docs
+
+# Générer la doc depuis les scripts
+python3 /opt/scripts/doc-generator.py
+
+# Build MkDocs
+cd /opt/docs
+mkdocs build
+
+# Deploy
+rsync -avz site/ docs-server:/var/www/openstack-docs/
+
+echo "Documentation générée et déployée!"
+```
+
+> **PRA** : Ces outils automatisent la création et la maintenance de runbooks : template standardisé, génération automatique de documentation depuis les scripts, et déploiement. La documentation reste ainsi à jour avec le code opérationnel.
+
 ---
 
 **Prochaine section** : [[openstack-learning/99-ressources/ressources-principales]]

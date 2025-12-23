@@ -423,6 +423,227 @@ config_changes:
 - [Kolla-Ansible Upgrade Guide](https://docs.openstack.org/kolla-ansible/latest/user/operating-kolla.html#upgrading)
 - [OpenStack Upgrade Checklist](https://docs.openstack.org/operations-guide/ops-upgrades.html)
 
+## Automatisation
+
+### Script d'Upgrade Automatisé avec Rollback
+
+```bash
+#!/bin/bash
+# openstack-upgrade.sh - Upgrade automatisé OpenStack avec checks et rollback
+
+set -euo pipefail
+
+# Configuration
+TARGET_RELEASE=${1:-"caracal"}
+BACKUP_DIR="/var/backup/pre-upgrade-$(date +%Y%m%d)"
+LOG_FILE="/var/log/openstack-upgrade.log"
+KOLLA_ANSIBLE_DIR="/opt/kolla-ansible"
+
+# Fonctions
+log() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $*" | tee -a ${LOG_FILE}
+}
+
+error() {
+    log "ERROR: $*"
+    exit 1
+}
+
+# Vérifications pré-upgrade
+pre_upgrade_checks() {
+    log "=== Vérifications pré-upgrade ==="
+
+    # Vérifier que tous les services sont UP
+    source /etc/kolla/admin-openrc.sh
+
+    log "Checking OpenStack services..."
+    openstack compute service list --format value | grep -q "down" && error "Compute services down detected"
+    openstack network agent list --format value | grep -q "xxx" && error "Network agents down detected"
+
+    # Vérifier l'espace disque
+    log "Checking disk space..."
+    DISK_AVAIL=$(df /var/lib/docker --output=pcent | tail -1 | tr -d ' %')
+    if [ ${DISK_AVAIL} -gt 80 ]; then
+        error "Disk space > 80% used"
+    fi
+
+    # Vérifier qu'il n'y a pas de migrations en cours
+    log "Checking for active migrations..."
+    MIGRATIONS=$(openstack server migration list --all-projects --status running -f value | wc -l)
+    if [ ${MIGRATIONS} -gt 0 ]; then
+        error "Active migrations detected"
+    fi
+
+    log "Pre-upgrade checks PASSED"
+}
+
+# Backup complet avant upgrade
+create_backup() {
+    log "=== Création du backup pré-upgrade ==="
+
+    mkdir -p ${BACKUP_DIR}
+
+    # Backup MariaDB
+    log "Backing up MariaDB..."
+    DB_PASSWORD=$(grep -oP 'database_password: \K.*' /etc/kolla/passwords.yml)
+    docker exec mariadb mysqldump \
+        -u root -p"${DB_PASSWORD}" \
+        --all-databases \
+        --single-transaction \
+        | gzip > ${BACKUP_DIR}/mariadb-pre-upgrade.sql.gz
+
+    # Backup configs
+    log "Backing up configurations..."
+    tar -czf ${BACKUP_DIR}/kolla-configs.tar.gz /etc/kolla /etc/ansible
+
+    # Sauvegarder la version actuelle
+    openstack versions show > ${BACKUP_DIR}/versions-before.txt
+
+    log "Backup créé: ${BACKUP_DIR}"
+}
+
+# Upgrade Kolla-Ansible
+upgrade_kolla_ansible() {
+    log "=== Upgrade de Kolla-Ansible ==="
+
+    cd ${KOLLA_ANSIBLE_DIR}
+
+    # Backup de la branche actuelle
+    CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+    log "Current branch: ${CURRENT_BRANCH}"
+
+    # Checkout de la nouvelle version
+    log "Checking out stable/${TARGET_RELEASE}..."
+    git fetch --all
+    git checkout stable/${TARGET_RELEASE} || error "Failed to checkout ${TARGET_RELEASE}"
+
+    # Mise à jour des dépendances
+    log "Updating Python dependencies..."
+    pip install -U pip
+    pip install -r requirements.txt
+
+    log "Kolla-Ansible upgraded to ${TARGET_RELEASE}"
+}
+
+# Pull des nouvelles images
+pull_images() {
+    log "=== Téléchargement des nouvelles images ==="
+
+    kolla-ansible -i /etc/kolla/inventory pull || error "Failed to pull images"
+
+    log "Images pulled successfully"
+}
+
+# Upgrade OpenStack
+perform_upgrade() {
+    log "=== Upgrade OpenStack ==="
+
+    # Upgrade par service pour un meilleur contrôle
+    SERVICES="keystone glance nova neutron cinder horizon"
+
+    for SERVICE in ${SERVICES}; do
+        log "Upgrading ${SERVICE}..."
+        kolla-ansible -i /etc/kolla/inventory upgrade --tags ${SERVICE} --yes-i-really-really-mean-it || {
+            error "Failed to upgrade ${SERVICE}"
+        }
+        sleep 10
+    done
+
+    log "OpenStack upgraded successfully"
+}
+
+# Vérifications post-upgrade
+post_upgrade_checks() {
+    log "=== Vérifications post-upgrade ==="
+
+    source /etc/kolla/admin-openrc.sh
+
+    # Vérifier les versions
+    log "Checking versions..."
+    openstack versions show > ${BACKUP_DIR}/versions-after.txt
+
+    # Vérifier les services
+    log "Checking service status..."
+    openstack service list || error "Service list failed"
+    openstack compute service list || error "Compute service list failed"
+    openstack network agent list || error "Network agent list failed"
+
+    # Test de création d'instance
+    log "Testing instance creation..."
+    TEST_NET=$(openstack network list -f value -c ID | head -1)
+    openstack server create \
+        --image cirros \
+        --flavor m1.tiny \
+        --network ${TEST_NET} \
+        upgrade-test-$(date +%s) \
+        --wait || error "Failed to create test instance"
+
+    # Nettoyer l'instance de test
+    openstack server delete upgrade-test-$(date +%s) --wait
+
+    log "Post-upgrade checks PASSED"
+}
+
+# Rollback en cas d'échec
+rollback() {
+    log "=== ROLLBACK ==="
+    log "Restoring from backup: ${BACKUP_DIR}"
+
+    # Arrêter les services
+    kolla-ansible -i /etc/kolla/inventory stop --yes-i-really-really-mean-it
+
+    # Restaurer MariaDB
+    DB_PASSWORD=$(grep -oP 'database_password: \K.*' /etc/kolla/passwords.yml)
+    zcat ${BACKUP_DIR}/mariadb-pre-upgrade.sql.gz | \
+        docker exec -i mariadb mysql -u root -p"${DB_PASSWORD}"
+
+    # Restaurer configs
+    tar -xzf ${BACKUP_DIR}/kolla-configs.tar.gz -C /
+
+    # Revenir à l'ancienne version de Kolla
+    cd ${KOLLA_ANSIBLE_DIR}
+    git checkout ${CURRENT_BRANCH}
+    pip install -r requirements.txt
+
+    # Redéployer
+    kolla-ansible -i /etc/kolla/inventory deploy
+
+    log "Rollback completed"
+}
+
+# Main
+main() {
+    log "=========================================="
+    log "OpenStack Upgrade vers ${TARGET_RELEASE}"
+    log "=========================================="
+
+    # Trap pour rollback automatique en cas d'erreur
+    trap rollback ERR
+
+    pre_upgrade_checks
+    create_backup
+    upgrade_kolla_ansible
+    pull_images
+    perform_upgrade
+    post_upgrade_checks
+
+    log "=========================================="
+    log "Upgrade terminé avec succès!"
+    log "=========================================="
+}
+
+# Exécution
+if [ $# -eq 0 ]; then
+    echo "Usage: $0 <target-release>"
+    echo "Example: $0 caracal"
+    exit 1
+fi
+
+main "$@"
+```
+
+> **PRA** : Ce script automatise l'upgrade OpenStack avec des vérifications pré/post-upgrade et un mécanisme de rollback automatique en cas d'échec. Il permet de minimiser les erreurs humaines et d'accélérer les opérations d'upgrade.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-05-scaling-services]]

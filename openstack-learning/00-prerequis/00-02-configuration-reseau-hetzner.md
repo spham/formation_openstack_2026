@@ -248,6 +248,74 @@ kolla_external_vip_address: "xxx.xxx.xxx.100"  # VIP externe
 - [Netplan Documentation](https://netplan.io/reference)
 - [OpenStack Neutron Networking](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html)
 
+## Automatisation
+
+### Script de configuration réseau avec API Hetzner
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Variables d'environnement requises
+: "${HETZNER_USER:?Variable HETZNER_USER non définie}"
+: "${HETZNER_PASS:?Variable HETZNER_PASS non définie}"
+: "${MAIN_IP:?Variable MAIN_IP (IP principale du serveur) non définie}"
+: "${GATEWAY:?Variable GATEWAY (Gateway Hetzner) non définie}"
+: "${INTERFACE:?Variable INTERFACE (nom interface réseau, ex: enp0s31f6) non définie}"
+
+ROBOT_API="https://robot-ws.your-server.de"
+NETPLAN_FILE="/etc/netplan/01-netcfg.yaml"
+
+echo "=== Configuration réseau automatique pour OpenStack ==="
+
+# Backup de la configuration actuelle
+if [ -f "${NETPLAN_FILE}" ]; then
+    cp "${NETPLAN_FILE}" "${NETPLAN_FILE}.backup.$(date +%Y%m%d-%H%M%S)"
+    echo "Backup créé: ${NETPLAN_FILE}.backup.*"
+fi
+
+# Générer la configuration netplan
+cat > "${NETPLAN_FILE}" << EOF
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    ${INTERFACE}:
+      addresses:
+        - ${MAIN_IP}/32
+      routes:
+        - to: default
+          via: ${GATEWAY}
+          on-link: true
+      nameservers:
+        addresses:
+          - 185.12.64.1
+          - 185.12.64.2
+EOF
+
+echo "Configuration netplan générée: ${NETPLAN_FILE}"
+
+# Lister les IPs failover disponibles
+echo ""
+echo "=== IPs Failover disponibles ==="
+FAILOVER_IPS=$(curl -s -u "${HETZNER_USER}:${HETZNER_PASS}" \
+    "${ROBOT_API}/failover" \
+    | jq -r '.[] | "\(.failover_ip) -> \(.active_server_ip // "Non assignée")"')
+
+echo "${FAILOVER_IPS}"
+
+# Test de la configuration (timeout 60s)
+echo ""
+echo "Test de la configuration réseau (60s timeout)..."
+echo "ATTENTION: Assurez-vous d'avoir accès à la console KVM en cas d'échec!"
+netplan try --timeout 60
+
+echo ""
+echo "Configuration réseau appliquée avec succès!"
+```
+
+> **PRA** : Ce script peut être exécuté pour configurer automatiquement le réseau de base avec netplan et lister les IPs failover disponibles via l'API Robot. Toujours tester avec `netplan try` avant application définitive.
+
 ## Checkpoint
 
 - [ ] Je sais identifier l'IP principale et les IPs failover de mon serveur

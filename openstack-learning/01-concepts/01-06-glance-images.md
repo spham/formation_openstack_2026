@@ -371,6 +371,62 @@ md5sum /var/lib/glance/images/<image-id>
 - [Debian Cloud Images](https://cloud.debian.org/images/cloud/)
 - [CirrOS](https://github.com/cirros-dev/cirros)
 
+## Automatisation
+
+### Script de vérification Glance
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Glance (Images)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Lister les images disponibles
+echo ""
+echo "1. Images disponibles:"
+openstack image list -f table
+
+IMAGE_COUNT=$(openstack image list -f value | wc -l)
+echo "✓ ${IMAGE_COUNT} image(s) disponible(s)"
+
+# Détails par format
+if [ "$IMAGE_COUNT" -gt 0 ]; then
+  echo ""
+  echo "2. Répartition par format:"
+  openstack image list -f value -c "Disk Format" | sort | uniq -c
+
+  echo ""
+  echo "3. Répartition par visibilité:"
+  openstack image list -f value -c "Visibility" | sort | uniq -c
+
+  # Vérifier les images avec propriétés importantes
+  echo ""
+  echo "4. Images avec propriétés hardware:"
+  for img_id in $(openstack image list -f value -c ID); do
+    img_name=$(openstack image show "$img_id" -f value -c name)
+    hw_props=$(openstack image show "$img_id" -f value -c properties | grep -oP 'hw_[^=]+' | head -3 | tr '\n' ' ' || echo "aucune")
+    echo "  - $img_name: $hw_props"
+  done
+fi
+
+# Vérifier l'espace de stockage (si backend file)
+if [ -d /var/lib/glance/images ]; then
+  echo ""
+  echo "5. Espace de stockage utilisé:"
+  du -sh /var/lib/glance/images/ 2>/dev/null || echo "  ⚠ Impossible d'accéder au stockage"
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Glance: ${IMAGE_COUNT} image(s) disponible(s)"
+```
+
+> **Note** : Ce script liste toutes les images disponibles dans Glance, affiche leurs formats et propriétés, et vérifie l'espace de stockage utilisé.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

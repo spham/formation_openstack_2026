@@ -500,6 +500,265 @@ fi
 - [Cinder Backup Guide](https://docs.openstack.org/cinder/latest/admin/blockstorage-volume-backups.html)
 - [OpenStack Operations Guide - Backup](https://docs.openstack.org/operations-guide/ops-backup-recovery.html)
 
+## Automatisation
+
+### Script de Backup Complet Automatisé
+
+```bash
+#!/bin/bash
+# openstack-backup-complete.sh - Backup complet OpenStack (MariaDB, configs, volumes)
+
+set -euo pipefail
+
+# Configuration
+BACKUP_ROOT="/var/backup/openstack"
+DATE=$(date +%Y%m%d_%H%M%S)
+BACKUP_DIR="${BACKUP_ROOT}/${DATE}"
+RETENTION_DAYS=7
+LOG_FILE="/var/log/openstack-backup.log"
+
+# Fonctions de logging
+log() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $*" | tee -a ${LOG_FILE}
+}
+
+error() {
+    log "ERROR: $*"
+    exit 1
+}
+
+# Vérifier les prérequis
+check_prerequisites() {
+    log "Vérification des prérequis..."
+
+    if ! docker ps | grep -q mariadb; then
+        error "Container MariaDB non trouvé"
+    fi
+
+    if [ ! -f /etc/kolla/passwords.yml ]; then
+        error "Fichier passwords.yml non trouvé"
+    fi
+
+    if ! source /etc/kolla/admin-openrc.sh 2>/dev/null; then
+        error "Impossible de sourcer admin-openrc.sh"
+    fi
+}
+
+# Backup MariaDB
+backup_mariadb() {
+    log "Backup MariaDB..."
+
+    mkdir -p ${BACKUP_DIR}/mariadb
+
+    DB_PASSWORD=$(grep -oP 'database_password: \K.*' /etc/kolla/passwords.yml)
+
+    docker exec mariadb mysqldump \
+        -u root \
+        -p"${DB_PASSWORD}" \
+        --all-databases \
+        --single-transaction \
+        --routines \
+        --triggers \
+        --events \
+        --master-data=2 \
+        | gzip > ${BACKUP_DIR}/mariadb/all-databases.sql.gz
+
+    # Vérifier le backup
+    if [ ! -f ${BACKUP_DIR}/mariadb/all-databases.sql.gz ]; then
+        error "Backup MariaDB échoué"
+    fi
+
+    # Checksum
+    sha256sum ${BACKUP_DIR}/mariadb/all-databases.sql.gz > ${BACKUP_DIR}/mariadb/all-databases.sql.gz.sha256
+
+    log "Backup MariaDB terminé: $(du -h ${BACKUP_DIR}/mariadb/all-databases.sql.gz | cut -f1)"
+}
+
+# Backup configurations
+backup_configs() {
+    log "Backup configurations..."
+
+    mkdir -p ${BACKUP_DIR}/configs
+
+    tar -czf ${BACKUP_DIR}/configs/kolla-configs.tar.gz \
+        /etc/kolla \
+        /etc/ansible \
+        /var/lib/kolla/config_files \
+        --exclude='*.pyc' \
+        --exclude='__pycache__' \
+        2>/dev/null || true
+
+    # Backup passwords.yml chiffré
+    if [ -f /etc/kolla/passwords.yml ]; then
+        gpg --symmetric --cipher-algo AES256 \
+            -o ${BACKUP_DIR}/configs/passwords.yml.gpg \
+            /etc/kolla/passwords.yml
+    fi
+
+    log "Backup configurations terminé: $(du -h ${BACKUP_DIR}/configs/kolla-configs.tar.gz | cut -f1)"
+}
+
+# Backup volumes Cinder (snapshots)
+backup_volumes() {
+    log "Backup volumes Cinder..."
+
+    mkdir -p ${BACKUP_DIR}/volumes
+
+    source /etc/kolla/admin-openrc.sh
+
+    # Lister les volumes critiques (avec tag backup=true)
+    VOLUMES=$(openstack volume list --all-projects -f value -c ID -c Name | grep -i "backup\|prod\|critical" | awk '{print $1}' || true)
+
+    if [ -n "${VOLUMES}" ]; then
+        for VOL_ID in ${VOLUMES}; do
+            VOL_NAME=$(openstack volume show ${VOL_ID} -f value -c name)
+            log "  Snapshot du volume: ${VOL_NAME}"
+
+            openstack volume snapshot create \
+                --volume ${VOL_ID} \
+                --description "Auto backup ${DATE}" \
+                --force \
+                "backup-${VOL_NAME}-${DATE}" 2>&1 | tee -a ${LOG_FILE}
+        done
+
+        openstack volume snapshot list -f json > ${BACKUP_DIR}/volumes/snapshots-${DATE}.json
+    else
+        log "  Aucun volume critique à sauvegarder"
+    fi
+}
+
+# Backup metadata Glance
+backup_glance_metadata() {
+    log "Backup metadata Glance..."
+
+    mkdir -p ${BACKUP_DIR}/glance
+
+    source /etc/kolla/admin-openrc.sh
+    openstack image list --long -f json > ${BACKUP_DIR}/glance/images-metadata.json
+
+    log "Backup Glance metadata terminé"
+}
+
+# Créer un manifest
+create_manifest() {
+    log "Création du manifest..."
+
+    cat > ${BACKUP_DIR}/manifest.json << EOF
+{
+  "date": "${DATE}",
+  "timestamp": $(date +%s),
+  "components": {
+    "mariadb": "mariadb/all-databases.sql.gz",
+    "configs": "configs/kolla-configs.tar.gz",
+    "passwords": "configs/passwords.yml.gpg",
+    "glance_metadata": "glance/images-metadata.json"
+  },
+  "checksums": {
+    "mariadb": "$(cat ${BACKUP_DIR}/mariadb/all-databases.sql.gz.sha256 | cut -d' ' -f1)",
+    "configs": "$(sha256sum ${BACKUP_DIR}/configs/kolla-configs.tar.gz | cut -d' ' -f1)"
+  },
+  "size_mb": $(du -sm ${BACKUP_DIR} | cut -f1)
+}
+EOF
+
+    log "Manifest créé"
+}
+
+# Nettoyage des anciens backups
+cleanup_old_backups() {
+    log "Nettoyage des backups > ${RETENTION_DAYS} jours..."
+
+    find ${BACKUP_ROOT} -maxdepth 1 -type d -mtime +${RETENTION_DAYS} -exec rm -rf {} \; 2>/dev/null || true
+
+    log "Nettoyage terminé"
+}
+
+# Upload vers stockage distant (optionnel)
+upload_offsite() {
+    if [ -n "${REMOTE_BACKUP_HOST:-}" ]; then
+        log "Upload vers stockage distant: ${REMOTE_BACKUP_HOST}..."
+
+        rsync -avz --progress \
+            ${BACKUP_DIR}/ \
+            ${REMOTE_BACKUP_HOST}:${REMOTE_BACKUP_PATH}/${DATE}/ \
+            2>&1 | tee -a ${LOG_FILE}
+
+        log "Upload terminé"
+    fi
+}
+
+# Main
+main() {
+    log "========================================="
+    log "Début du backup complet OpenStack"
+    log "========================================="
+
+    check_prerequisites
+
+    mkdir -p ${BACKUP_DIR}
+
+    backup_mariadb
+    backup_configs
+    backup_volumes
+    backup_glance_metadata
+    create_manifest
+    cleanup_old_backups
+    upload_offsite
+
+    log "========================================="
+    log "Backup complet terminé avec succès!"
+    log "Emplacement: ${BACKUP_DIR}"
+    log "Taille totale: $(du -sh ${BACKUP_DIR} | cut -f1)"
+    log "========================================="
+}
+
+# Exécution
+main "$@"
+```
+
+```bash
+# Automatisation avec systemd timer
+
+# /etc/systemd/system/openstack-backup.service
+cat > /etc/systemd/system/openstack-backup.service << 'EOF'
+[Unit]
+Description=OpenStack Backup Complet
+After=network.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/scripts/openstack-backup-complete.sh
+User=root
+StandardOutput=append:/var/log/openstack-backup.log
+StandardError=append:/var/log/openstack-backup.log
+EOF
+
+# /etc/systemd/system/openstack-backup.timer
+cat > /etc/systemd/system/openstack-backup.timer << 'EOF'
+[Unit]
+Description=Backup OpenStack quotidien
+Requires=openstack-backup.service
+
+[Timer]
+OnCalendar=daily
+OnCalendar=02:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+# Activer le timer
+systemctl daemon-reload
+systemctl enable openstack-backup.timer
+systemctl start openstack-backup.timer
+
+# Vérifier
+systemctl list-timers openstack-backup.timer
+```
+
+> **PRA** : Ce script de backup complet permet de sauvegarder automatiquement tous les composants critiques d'OpenStack quotidiennement. En cas d'incident, vous disposez d'un backup cohérent et vérifiable pour la restauration.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-04-upgrade-openstack]]

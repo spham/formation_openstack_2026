@@ -419,6 +419,196 @@ output "worker_ips" {
 | "Network not found" | Réseau mal spécifié | Utiliser uuid au lieu de name |
 | "Quota exceeded" | Limite atteinte | Augmenter quotas |
 
+## Ressources
+
+- [openstack_compute_instance_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/compute_instance_v2)
+- [Data Sources Compute](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/data-sources/compute_flavor_v2)
+
+## Automatisation
+
+### Module Compute Instance Réutilisable
+
+```hcl
+# modules/compute-instance/main.tf
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+# Data sources
+data "openstack_images_image_v2" "image" {
+  count       = var.image_id == "" ? 1 : 0
+  name        = var.image_name
+  most_recent = true
+}
+
+data "openstack_compute_flavor_v2" "flavor" {
+  count = var.flavor_id == "" ? 1 : 0
+  name  = var.flavor_name
+}
+
+data "openstack_networking_network_v2" "network" {
+  count = var.network_id == "" ? 1 : 0
+  name  = var.network_name
+}
+
+locals {
+  image_id   = var.image_id != "" ? var.image_id : data.openstack_images_image_v2.image[0].id
+  flavor_id  = var.flavor_id != "" ? var.flavor_id : data.openstack_compute_flavor_v2.flavor[0].id
+  network_id = var.network_id != "" ? var.network_id : data.openstack_networking_network_v2.network[0].id
+}
+
+# Instance
+resource "openstack_compute_instance_v2" "instance" {
+  name              = var.name
+  flavor_id         = local.flavor_id
+  key_pair          = var.key_pair
+  security_groups   = var.security_groups
+  availability_zone = var.availability_zone
+
+  dynamic "block_device" {
+    for_each = var.boot_from_volume ? [1] : []
+    content {
+      uuid                  = local.image_id
+      source_type           = "image"
+      destination_type      = "volume"
+      volume_size           = var.boot_volume_size
+      boot_index            = 0
+      delete_on_termination = var.boot_volume_delete_on_termination
+    }
+  }
+
+  image_id = var.boot_from_volume ? null : local.image_id
+
+  network {
+    uuid = local.network_id
+  }
+
+  user_data = var.user_data != "" ? var.user_data : null
+  metadata  = var.metadata
+
+  lifecycle {
+    ignore_changes = [user_data]
+  }
+}
+
+# modules/compute-instance/variables.tf
+variable "name" {
+  description = "Nom de l'instance"
+  type        = string
+}
+
+variable "image_name" {
+  description = "Nom de l'image"
+  type        = string
+  default     = "ubuntu-22.04"
+}
+
+variable "image_id" {
+  description = "ID de l'image (prioritaire sur image_name)"
+  type        = string
+  default     = ""
+}
+
+variable "flavor_name" {
+  description = "Nom du flavor"
+  type        = string
+  default     = "m1.small"
+}
+
+variable "flavor_id" {
+  description = "ID du flavor (prioritaire sur flavor_name)"
+  type        = string
+  default     = ""
+}
+
+variable "network_name" {
+  description = "Nom du réseau"
+  type        = string
+  default     = ""
+}
+
+variable "network_id" {
+  description = "ID du réseau (prioritaire sur network_name)"
+  type        = string
+  default     = ""
+}
+
+variable "key_pair" {
+  description = "Nom de la keypair SSH"
+  type        = string
+}
+
+variable "security_groups" {
+  description = "Liste des security groups"
+  type        = list(string)
+  default     = ["default"]
+}
+
+variable "availability_zone" {
+  description = "Zone de disponibilité"
+  type        = string
+  default     = ""
+}
+
+variable "boot_from_volume" {
+  description = "Boot depuis un volume"
+  type        = bool
+  default     = false
+}
+
+variable "boot_volume_size" {
+  description = "Taille du volume de boot (GB)"
+  type        = number
+  default     = 40
+}
+
+variable "boot_volume_delete_on_termination" {
+  description = "Supprimer le volume à la destruction"
+  type        = bool
+  default     = true
+}
+
+variable "user_data" {
+  description = "Script cloud-init"
+  type        = string
+  default     = ""
+}
+
+variable "metadata" {
+  description = "Metadata de l'instance"
+  type        = map(string)
+  default     = {}
+}
+
+# modules/compute-instance/outputs.tf
+output "id" {
+  description = "ID de l'instance"
+  value       = openstack_compute_instance_v2.instance.id
+}
+
+output "name" {
+  description = "Nom de l'instance"
+  value       = openstack_compute_instance_v2.instance.name
+}
+
+output "access_ip_v4" {
+  description = "IPv4 de l'instance"
+  value       = openstack_compute_instance_v2.instance.access_ip_v4
+}
+
+output "all_metadata" {
+  description = "Toutes les metadata"
+  value       = openstack_compute_instance_v2.instance.metadata
+}
+```
+
+> **PRA** : Ce module Terraform permet de recréer des instances compute de manière reproductible avec support pour boot from volume, cloud-init, metadata, et configuration flexible via data sources.
+
 ## Checkpoint
 
 - [ ] J'ai créé ma première instance avec Terraform et `terraform apply`
@@ -426,11 +616,6 @@ output "worker_ips" {
 - [ ] Je comprends comment injecter du user_data (cloud-init) dans les instances
 - [ ] J'ai testé le boot from volume et l'attachement de volumes additionnels
 - [ ] Je sais gérer des instances multiples avec count ou for_each
-
-## Ressources
-
-- [openstack_compute_instance_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/compute_instance_v2)
-- [Data Sources Compute](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/data-sources/compute_flavor_v2)
 
 ---
 

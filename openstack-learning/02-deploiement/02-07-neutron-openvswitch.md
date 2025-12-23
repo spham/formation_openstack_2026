@@ -387,6 +387,176 @@ echo -e "\n=== Fin diagnostic ==="
 | Module OVS manquant | Container crash | modprobe openvswitch |
 | MTU incorrect | Packets drops | Configurer MTU 1450 pour VXLAN |
 
+## Ressources
+
+- [Neutron OVS Configuration](https://docs.openstack.org/neutron/latest/admin/config-ovs-dpdk.html)
+- [Open vSwitch Documentation](https://docs.openvswitch.org/)
+- [Kolla Neutron Configuration](https://docs.openstack.org/kolla-ansible/latest/reference/networking/neutron.html)
+
+## Automatisation
+
+### Script de Vérification OVS Bridges
+
+```bash
+#!/bin/bash
+# verify-ovs-bridges.sh
+set -euo pipefail
+
+echo "=== Vérification des Bridges OVS ==="
+
+PASS=0
+FAIL=0
+
+check() {
+    if eval "$2" &>/dev/null; then
+        echo "✅ $1"
+        ((PASS++))
+        return 0
+    else
+        echo "❌ $1"
+        ((FAIL++))
+        return 1
+    fi
+}
+
+# 1. OVS installé et actif
+echo -e "\n[1/5] Service OVS"
+check "ovs-vswitchd actif" "systemctl is-active openvswitch-vswitchd"
+check "ovsdb-server actif" "systemctl is-active ovsdb-server"
+
+# 2. Bridges
+echo -e "\n[2/5] Bridges OVS"
+check "Bridge br-int existe" "ovs-vsctl br-exists br-int"
+check "Bridge br-ex existe" "ovs-vsctl br-exists br-ex"
+
+# 3. Ports patch
+echo -e "\n[3/5] Ports patch"
+if ovs-vsctl show | grep -q "int-br-ex"; then
+    echo "✅ Port patch int-br-ex existe"
+    ((PASS++))
+else
+    echo "❌ Port patch int-br-ex manquant"
+    ((FAIL++))
+fi
+
+if ovs-vsctl show | grep -q "phy-br-ex"; then
+    echo "✅ Port patch phy-br-ex existe"
+    ((PASS++))
+else
+    echo "❌ Port patch phy-br-ex manquant"
+    ((FAIL++))
+fi
+
+# 4. Neutron agents
+echo -e "\n[4/5] Neutron Agents"
+source /etc/kolla/admin-openrc.sh 2>/dev/null || true
+
+if command -v openstack &>/dev/null; then
+    AGENTS_UP=$(openstack network agent list -f value -c Alive 2>/dev/null | grep -c ":-)" || echo 0)
+    AGENTS_TOTAL=$(openstack network agent list -f value 2>/dev/null | wc -l)
+
+    if [ "$AGENTS_TOTAL" -gt 0 ]; then
+        echo "Agents up: $AGENTS_UP/$AGENTS_TOTAL"
+        if [ "$AGENTS_UP" -eq "$AGENTS_TOTAL" ]; then
+            ((PASS++))
+        else
+            ((FAIL++))
+        fi
+    fi
+fi
+
+# 5. Namespaces réseau
+echo -e "\n[5/5] Namespaces réseau"
+ROUTER_NS=$(ip netns list | grep -c qrouter || echo 0)
+DHCP_NS=$(ip netns list | grep -c qdhcp || echo 0)
+
+echo "Namespaces qrouter: $ROUTER_NS"
+echo "Namespaces qdhcp: $DHCP_NS"
+
+# Détails OVS
+echo -e "\n=== Détails OVS ==="
+echo ""
+echo "[Bridges]"
+ovs-vsctl list-br
+
+echo ""
+echo "[Ports br-int]"
+ovs-vsctl list-ports br-int | head -5
+
+echo ""
+echo "[Ports br-ex]"
+ovs-vsctl list-ports br-ex
+
+# Résumé
+echo -e "\n=== Résumé ==="
+echo "Réussis: $PASS"
+echo "Échoués: $FAIL"
+
+if [ $FAIL -eq 0 ]; then
+    echo -e "\n✅ Configuration OVS OK"
+    exit 0
+else
+    echo -e "\n⚠️  Problèmes détectés"
+    exit 1
+fi
+```
+
+> **PRA** : Ce script vérifie la configuration complète d'Open vSwitch et des agents Neutron.
+
+### Diagnostic Réseau Automatisé
+
+```bash
+#!/bin/bash
+# diagnose-ovs-network.sh
+set -euo pipefail
+
+echo "=== Diagnostic Réseau OVS ==="
+
+# 1. Topologie OVS
+echo -e "\n[1/4] Topologie OVS"
+ovs-vsctl show
+
+# 2. Flows br-int (premiers 20)
+echo -e "\n[2/4] Flows br-int (sample)"
+ovs-ofctl dump-flows br-int | head -20
+
+# 3. Namespaces et routeurs
+echo -e "\n[3/4] Namespaces réseau"
+ip netns list
+
+ROUTER_NS=$(ip netns list | grep qrouter | head -1 | awk '{print $1}')
+if [ -n "$ROUTER_NS" ]; then
+    echo ""
+    echo "Routeur namespace: $ROUTER_NS"
+    echo ""
+    echo "Interfaces:"
+    ip netns exec "$ROUTER_NS" ip addr | grep -E "^\d+:|inet "
+    echo ""
+    echo "Routes:"
+    ip netns exec "$ROUTER_NS" ip route
+    echo ""
+    echo "NAT rules (sample):"
+    ip netns exec "$ROUTER_NS" iptables -t nat -L -n | head -30
+    echo ""
+    echo "Test connectivité externe:"
+    if ip netns exec "$ROUTER_NS" ping -c 2 8.8.8.8 &>/dev/null; then
+        echo "✅ Ping 8.8.8.8 réussi depuis le routeur"
+    else
+        echo "❌ Ping 8.8.8.8 échoué depuis le routeur"
+    fi
+fi
+
+# 4. Neutron agents
+echo -e "\n[4/4] Neutron Agents"
+source /etc/kolla/admin-openrc.sh 2>/dev/null || true
+
+if command -v openstack &>/dev/null; then
+    openstack network agent list 2>/dev/null || echo "Erreur: impossible de lister les agents"
+fi
+
+echo -e "\n=== Fin du diagnostic ==="
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -396,12 +566,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Comprenez le mapping physnet1 vers br-ex dans globals.yml
 - [ ] Savez inspecter les namespaces réseau avec `ip netns list`
 - [ ] Pouvez diagnostiquer la connectivité dans un namespace routeur
-
-## Ressources
-
-- [Neutron OVS Configuration](https://docs.openstack.org/neutron/latest/admin/config-ovs-dpdk.html)
-- [Open vSwitch Documentation](https://docs.openvswitch.org/)
-- [Kolla Neutron Configuration](https://docs.openstack.org/kolla-ansible/latest/reference/networking/neutron.html)
 
 ---
 

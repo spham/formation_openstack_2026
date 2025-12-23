@@ -403,6 +403,65 @@ openstack project list
 - [Policy Configuration](https://docs.openstack.org/oslo.policy/latest/)
 - [Fernet Tokens](https://docs.openstack.org/keystone/latest/admin/fernet-token-faq.html)
 
+## Automatisation
+
+### Script de vérification Keystone
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Keystone (Identity)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier les domaines
+echo ""
+echo "1. Domaines disponibles:"
+openstack domain list -f table
+DOMAIN_COUNT=$(openstack domain list -f value | wc -l)
+echo "✓ ${DOMAIN_COUNT} domaine(s) configuré(s)"
+
+# Vérifier les projets
+echo ""
+echo "2. Projets configurés:"
+openstack project list -f table
+PROJECT_COUNT=$(openstack project list -f value | wc -l)
+echo "✓ ${PROJECT_COUNT} projet(s) créé(s)"
+
+# Vérifier les utilisateurs
+echo ""
+echo "3. Utilisateurs:"
+openstack user list -f table
+USER_COUNT=$(openstack user list -f value | wc -l)
+echo "✓ ${USER_COUNT} utilisateur(s)"
+
+# Vérifier les rôles
+echo ""
+echo "4. Rôles disponibles:"
+openstack role list -f table
+
+# Tester l'obtention d'un token
+echo ""
+echo "5. Test d'authentification (token):"
+TOKEN_INFO=$(openstack token issue -f json)
+EXPIRES=$(echo "$TOKEN_INFO" | jq -r '.expires')
+echo "✓ Token obtenu, expire le: $EXPIRES"
+
+# Vérifier le catalogue
+echo ""
+echo "6. Catalogue de services:"
+openstack catalog list -f table
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Keystone: ${DOMAIN_COUNT} domaine(s), ${PROJECT_COUNT} projet(s), ${USER_COUNT} utilisateur(s)"
+```
+
+> **Note** : Ce script vérifie que Keystone est correctement configuré en listant les domaines, projets, utilisateurs et rôles, puis teste l'authentification.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

@@ -454,6 +454,374 @@ Avant de passer au module suivant, vérifiez que vous :
 - [Glance API Reference](https://docs.openstack.org/api-ref/image/)
 - [Cinder API Reference](https://docs.openstack.org/api-ref/block-storage/)
 
+## Automatisation
+
+### Script bash : Wrapper curl complet pour OpenStack
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Wrapper curl pour API REST OpenStack
+# Usage: source openstack-api.sh && os_api <method> <service> <path> [data]
+
+KEYSTONE_URL="${OS_AUTH_URL:-http://localhost:5000}"
+TOKEN=""
+TOKEN_EXPIRES=""
+SERVICE_CATALOG=""
+
+# Authentification et récupération du token
+os_authenticate() {
+    echo "Authenticating..." >&2
+
+    local response=$(mktemp)
+    local headers=$(mktemp)
+
+    curl -si -X POST "${KEYSTONE_URL}/v3/auth/tokens" \
+        -H "Content-Type: application/json" \
+        -d "{
+            \"auth\": {
+                \"identity\": {
+                    \"methods\": [\"password\"],
+                    \"password\": {
+                        \"user\": {
+                            \"name\": \"${OS_USERNAME}\",
+                            \"domain\": {\"name\": \"${OS_USER_DOMAIN_NAME:-Default}\"},
+                            \"password\": \"${OS_PASSWORD}\"
+                        }
+                    }
+                },
+                \"scope\": {
+                    \"project\": {
+                        \"name\": \"${OS_PROJECT_NAME}\",
+                        \"domain\": {\"name\": \"${OS_PROJECT_DOMAIN_NAME:-Default}\"}
+                    }
+                }
+            }
+        }" > "$headers" 2>/dev/null
+
+    # Extraire le token
+    TOKEN=$(grep -i "x-subject-token" "$headers" | awk '{print $2}' | tr -d '\r')
+
+    # Extraire le catalogue
+    SERVICE_CATALOG=$(sed -n '/^{/,$p' "$headers")
+
+    rm -f "$headers" "$response"
+
+    if [ -z "$TOKEN" ]; then
+        echo "Authentication failed" >&2
+        return 1
+    fi
+
+    echo "Authenticated successfully" >&2
+}
+
+# Obtenir l'endpoint d'un service
+os_get_endpoint() {
+    local service=$1
+    local interface=${2:-public}
+
+    if [ -z "$SERVICE_CATALOG" ]; then
+        os_authenticate
+    fi
+
+    echo "$SERVICE_CATALOG" | jq -r \
+        ".token.catalog[] | select(.name==\"$service\") | .endpoints[] | select(.interface==\"$interface\") | .url"
+}
+
+# Appel API générique
+os_api() {
+    local method=$1
+    local service=$2
+    local path=$3
+    local data=${4:-}
+
+    # Authentifier si besoin
+    if [ -z "$TOKEN" ]; then
+        os_authenticate
+    fi
+
+    # Obtenir l'endpoint
+    local endpoint=$(os_get_endpoint "$service")
+
+    if [ -z "$endpoint" ]; then
+        echo "Service $service not found" >&2
+        return 1
+    fi
+
+    # Construire l'URL
+    local url="${endpoint}${path}"
+
+    # Exécuter la requête
+    if [ -n "$data" ]; then
+        curl -s -X "$method" "$url" \
+            -H "X-Auth-Token: $TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$data" | jq '.'
+    else
+        curl -s -X "$method" "$url" \
+            -H "X-Auth-Token: $TOKEN" | jq '.'
+    fi
+}
+
+# Fonctions utilitaires spécifiques
+
+# Nova: Lister les serveurs
+os_servers_list() {
+    os_api GET nova "/servers/detail"
+}
+
+# Nova: Créer un serveur
+os_server_create() {
+    local name=$1
+    local image_id=$2
+    local flavor_id=$3
+    local network_id=$4
+
+    local data="{
+        \"server\": {
+            \"name\": \"$name\",
+            \"imageRef\": \"$image_id\",
+            \"flavorRef\": \"$flavor_id\",
+            \"networks\": [{\"uuid\": \"$network_id\"}]
+        }
+    }"
+
+    os_api POST nova "/servers" "$data"
+}
+
+# Nova: Supprimer un serveur
+os_server_delete() {
+    local server_id=$1
+    os_api DELETE nova "/servers/$server_id"
+}
+
+# Neutron: Lister les réseaux
+os_networks_list() {
+    os_api GET neutron "/v2.0/networks"
+}
+
+# Neutron: Créer un floating IP
+os_floatingip_create() {
+    local network_id=$1
+
+    local data="{
+        \"floatingip\": {
+            \"floating_network_id\": \"$network_id\"
+        }
+    }"
+
+    os_api POST neutron "/v2.0/floatingips" "$data"
+}
+
+# Glance: Lister les images
+os_images_list() {
+    os_api GET glance "/v2/images"
+}
+
+# Cinder: Lister les volumes
+os_volumes_list() {
+    os_api GET cinderv3 "/volumes/detail"
+}
+
+# Script de démonstration
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+    # Charger les credentials
+    source "${OPENRC_FILE:-/etc/kolla/admin-openrc.sh}"
+
+    echo "=== OpenStack API Demo ==="
+
+    # Authentifier
+    os_authenticate
+
+    echo -e "\n=== Servers ==="
+    os_servers_list | jq '.servers[] | {name, status, id}'
+
+    echo -e "\n=== Networks ==="
+    os_networks_list | jq '.networks[] | {name, id, status}'
+
+    echo -e "\n=== Images ==="
+    os_images_list | jq '.images[] | {name, id, status}'
+fi
+```
+
+### Script Python : Client API REST avec requests
+
+```python
+#!/usr/bin/env python3
+"""
+Client API REST OpenStack avec requests
+"""
+import os
+import requests
+from typing import Dict, Optional
+import json
+
+class OpenStackAPI:
+    """Client API REST pour OpenStack"""
+
+    def __init__(self, auth_url: str, username: str, password: str,
+                 project_name: str, user_domain: str = 'Default',
+                 project_domain: str = 'Default'):
+        self.auth_url = auth_url
+        self.username = username
+        self.password = password
+        self.project_name = project_name
+        self.user_domain = user_domain
+        self.project_domain = project_domain
+
+        self.token: Optional[str] = None
+        self.catalog: Dict = {}
+
+    def authenticate(self):
+        """Obtenir un token Keystone"""
+        url = f"{self.auth_url}/v3/auth/tokens"
+
+        data = {
+            "auth": {
+                "identity": {
+                    "methods": ["password"],
+                    "password": {
+                        "user": {
+                            "name": self.username,
+                            "domain": {"name": self.user_domain},
+                            "password": self.password
+                        }
+                    }
+                },
+                "scope": {
+                    "project": {
+                        "name": self.project_name,
+                        "domain": {"name": self.project_domain}
+                    }
+                }
+            }
+        }
+
+        response = requests.post(url, json=data)
+        response.raise_for_status()
+
+        self.token = response.headers['X-Subject-Token']
+        self.catalog = response.json()['token']['catalog']
+
+        print(f"✅ Authenticated as {self.username}")
+
+    def get_endpoint(self, service_name: str, interface: str = 'public') -> str:
+        """Récupérer l'endpoint d'un service"""
+        for service in self.catalog:
+            if service['name'] == service_name:
+                for endpoint in service['endpoints']:
+                    if endpoint['interface'] == interface:
+                        return endpoint['url']
+
+        raise ValueError(f"Service {service_name} not found")
+
+    def request(self, method: str, service: str, path: str, data: Optional[Dict] = None) -> Dict:
+        """Exécuter une requête API"""
+        if not self.token:
+            self.authenticate()
+
+        endpoint = self.get_endpoint(service)
+        url = f"{endpoint}{path}"
+
+        headers = {
+            'X-Auth-Token': self.token,
+            'Content-Type': 'application/json'
+        }
+
+        response = requests.request(method, url, headers=headers, json=data)
+        response.raise_for_status()
+
+        if response.text:
+            return response.json()
+        return {}
+
+    # Méthodes Nova
+    def list_servers(self):
+        """Lister les serveurs"""
+        return self.request('GET', 'nova', '/servers/detail')
+
+    def create_server(self, name: str, image_id: str, flavor_id: str, network_id: str):
+        """Créer un serveur"""
+        data = {
+            "server": {
+                "name": name,
+                "imageRef": image_id,
+                "flavorRef": flavor_id,
+                "networks": [{"uuid": network_id}]
+            }
+        }
+        return self.request('POST', 'nova', '/servers', data)
+
+    def delete_server(self, server_id: str):
+        """Supprimer un serveur"""
+        return self.request('DELETE', 'nova', f'/servers/{server_id}')
+
+    # Méthodes Neutron
+    def list_networks(self):
+        """Lister les réseaux"""
+        return self.request('GET', 'neutron', '/v2.0/networks')
+
+    def create_floatingip(self, network_id: str):
+        """Créer une floating IP"""
+        data = {
+            "floatingip": {
+                "floating_network_id": network_id
+            }
+        }
+        return self.request('POST', 'neutron', '/v2.0/floatingips', data)
+
+    # Méthodes Glance
+    def list_images(self):
+        """Lister les images"""
+        return self.request('GET', 'glance', '/v2/images')
+
+def main():
+    """Exemple d'utilisation"""
+    # Charger depuis variables d'environnement
+    api = OpenStackAPI(
+        auth_url=os.getenv('OS_AUTH_URL', 'http://localhost:5000'),
+        username=os.getenv('OS_USERNAME', 'admin'),
+        password=os.getenv('OS_PASSWORD'),
+        project_name=os.getenv('OS_PROJECT_NAME', 'admin')
+    )
+
+    # Authentifier
+    api.authenticate()
+
+    # Lister les serveurs
+    print("\n=== Servers ===")
+    servers = api.list_servers()
+    for server in servers.get('servers', []):
+        print(f"  - {server['name']}: {server['status']}")
+
+    # Lister les réseaux
+    print("\n=== Networks ===")
+    networks = api.list_networks()
+    for network in networks.get('networks', []):
+        print(f"  - {network['name']}: {network['id']}")
+
+    # Lister les images
+    print("\n=== Images ===")
+    images = api.list_images()
+    for image in images.get('images', []):
+        print(f"  - {image['name']}: {image['status']}")
+
+if __name__ == '__main__':
+    main()
+```
+
+> **PRA** : Ces scripts permettent d'interagir directement avec l'API REST OpenStack via curl ou Python requests, utile pour le debugging ou l'intégration avec des systèmes tiers.
+
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez obtenir un token d'authentification Keystone via curl
+- [ ] Comprenez la structure des requêtes API (headers, body JSON)
+- [ ] Avez réussi à lister des ressources (servers, networks) via l'API
+- [ ] Avez créé au moins une ressource (serveur ou réseau) en utilisant curl
+- [ ] Comprenez comment extraire et utiliser les endpoints du catalogue de services
+
 ---
 
 **Prochaine étape** : [[openstack-learning/03-utilisation/03-05-sdk-python-openstacksdk]]

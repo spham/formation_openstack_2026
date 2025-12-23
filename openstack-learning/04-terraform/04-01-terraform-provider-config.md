@@ -372,6 +372,140 @@ terraform destroy
 | "Permission denied" | Rôle insuffisant | Vérifier permissions projet |
 | "State locked" | Autre execution en cours | Attendre ou `terraform force-unlock` |
 
+## Ressources
+
+- [Terraform OpenStack Provider](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs)
+- [Provider GitHub](https://github.com/terraform-provider-openstack/terraform-provider-openstack)
+- [Terraform Best Practices](https://www.terraform-best-practices.com/)
+
+## Automatisation
+
+### Module Provider Complet
+
+```hcl
+# terraform-provider-module/versions.tf
+terraform {
+  required_version = ">= 1.5.0"
+
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+# terraform-provider-module/variables.tf
+variable "cloud_name" {
+  description = "Nom du cloud dans clouds.yaml"
+  type        = string
+  default     = ""
+}
+
+variable "auth_url" {
+  description = "URL d'authentification OpenStack"
+  type        = string
+  default     = ""
+}
+
+variable "region" {
+  description = "Région OpenStack"
+  type        = string
+  default     = "RegionOne"
+}
+
+variable "username" {
+  description = "Nom d'utilisateur OpenStack"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "password" {
+  description = "Mot de passe OpenStack"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "project_name" {
+  description = "Nom du projet OpenStack"
+  type        = string
+  default     = ""
+}
+
+variable "domain_name" {
+  description = "Nom du domaine OpenStack"
+  type        = string
+  default     = "Default"
+}
+
+variable "use_application_credential" {
+  description = "Utiliser application credentials au lieu de user/password"
+  type        = bool
+  default     = false
+}
+
+variable "app_credential_id" {
+  description = "ID de l'application credential"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "app_credential_secret" {
+  description = "Secret de l'application credential"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+# terraform-provider-module/provider.tf
+provider "openstack" {
+  # Option 1: Utiliser clouds.yaml
+  cloud  = var.cloud_name != "" ? var.cloud_name : null
+  region = var.region
+
+  # Option 2: Application Credentials (recommandé)
+  auth_url                      = var.use_application_credential && var.auth_url != "" ? var.auth_url : null
+  application_credential_id     = var.use_application_credential ? var.app_credential_id : null
+  application_credential_secret = var.use_application_credential ? var.app_credential_secret : null
+
+  # Option 3: Username/Password (legacy)
+  user_name   = !var.use_application_credential && var.username != "" ? var.username : null
+  password    = !var.use_application_credential && var.password != "" ? var.password : null
+  tenant_name = !var.use_application_credential && var.project_name != "" ? var.project_name : null
+  domain_name = !var.use_application_credential && var.domain_name != "" ? var.domain_name : null
+}
+
+# terraform-provider-module/outputs.tf
+output "region" {
+  description = "Région OpenStack configurée"
+  value       = var.region
+}
+
+output "auth_method" {
+  description = "Méthode d'authentification utilisée"
+  value = var.cloud_name != "" ? "clouds.yaml" : (
+    var.use_application_credential ? "application_credential" : "username_password"
+  )
+}
+
+# terraform-provider-module/backend.tf.example
+# Exemple de configuration backend pour production
+terraform {
+  backend "s3" {
+    bucket         = "my-terraform-state"
+    key            = "openstack/terraform.tfstate"
+    region         = "eu-west-1"
+    encrypt        = true
+    dynamodb_table = "terraform-locks"
+  }
+}
+```
+
+> **PRA** : Ce module de configuration provider permet de recréer rapidement l'authentification OpenStack avec plusieurs méthodes (clouds.yaml, application credentials, username/password) de manière reproductible et sécurisée.
+
 ## Checkpoint
 
 - [ ] Je sais installer et configurer le provider OpenStack dans Terraform
@@ -379,12 +513,6 @@ terraform destroy
 - [ ] J'ai testé `terraform init` avec succès sur mon environnement
 - [ ] Je sais structurer un projet Terraform avec versions.tf, provider.tf et variables.tf
 - [ ] Je comprends l'importance du backend state et comment le configurer
-
-## Ressources
-
-- [Terraform OpenStack Provider](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs)
-- [Provider GitHub](https://github.com/terraform-provider-openstack/terraform-provider-openstack)
-- [Terraform Best Practices](https://www.terraform-best-practices.com/)
 
 ---
 

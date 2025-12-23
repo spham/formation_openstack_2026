@@ -470,6 +470,244 @@ openstack application credential delete terraform-old
 | SOPS decrypt failed | Clé manquante | Vérifier SOPS_AGE_KEY_FILE |
 | Vault token expired | Token court terme | Utiliser auth method appropriée |
 
+## Ressources
+
+- [Terraform Sensitive Variables](https://developer.hashicorp.com/terraform/language/values/variables#suppressing-values-in-cli-output)
+- [Vault Terraform Provider](https://registry.terraform.io/providers/hashicorp/vault/latest/docs)
+- [SOPS](https://github.com/mozilla/sops)
+- [OpenStack Application Credentials](https://docs.openstack.org/keystone/latest/user/application_credentials.html)
+
+## Automatisation
+
+### Configuration Vault Complète
+
+```hcl
+# terraform-vault-config/versions.tf
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    vault = {
+      source  = "hashicorp/vault"
+      version = "~> 3.0"
+    }
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+# terraform-vault-config/vault.tf
+provider "vault" {
+  address = var.vault_address
+  # Auth via VAULT_TOKEN variable d'environnement
+}
+
+# Récupérer les secrets OpenStack depuis Vault
+data "vault_kv_secret_v2" "openstack" {
+  mount = "secret"
+  name  = "openstack/${var.environment}"
+}
+
+# Configurer le provider OpenStack avec les secrets Vault
+provider "openstack" {
+  auth_url                      = data.vault_kv_secret_v2.openstack.data["auth_url"]
+  application_credential_id     = data.vault_kv_secret_v2.openstack.data["app_credential_id"]
+  application_credential_secret = data.vault_kv_secret_v2.openstack.data["app_credential_secret"]
+}
+
+# terraform-vault-config/variables.tf
+variable "vault_address" {
+  description = "URL du serveur Vault"
+  type        = string
+  default     = "https://vault.example.com"
+}
+
+variable "environment" {
+  description = "Environnement (dev, staging, production)"
+  type        = string
+}
+
+# terraform-vault-config/.sops.yaml
+creation_rules:
+  - path_regex: secrets/.*\.enc\.yaml$
+    age: age1xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# terraform-vault-config/sops-integration.tf
+terraform {
+  required_providers {
+    sops = {
+      source  = "carlpett/sops"
+      version = "~> 0.7"
+    }
+  }
+}
+
+provider "sops" {}
+
+# Déchiffrer les secrets SOPS
+data "sops_file" "secrets" {
+  source_file = "${path.module}/secrets/${var.environment}.enc.yaml"
+}
+
+# Utiliser les secrets déchiffrés
+provider "openstack" {
+  auth_url                      = data.sops_file.secrets.data["openstack.auth_url"]
+  application_credential_id     = data.sops_file.secrets.data["openstack.app_cred_id"]
+  application_credential_secret = data.sops_file.secrets.data["openstack.app_cred_secret"]
+}
+
+# terraform-vault-config/secrets/production.yaml.example
+# Fichier à chiffrer avec: sops -e production.yaml > production.enc.yaml
+openstack:
+  auth_url: https://keystone.example.com:5000/v3
+  app_cred_id: abc123...
+  app_cred_secret: xyz789...
+
+database:
+  host: db.example.com
+  username: app_user
+  password: secure_password_123
+
+api_keys:
+  monitoring: mon_key_xxx
+  external_api: api_key_yyy
+
+# terraform-vault-config/gitlab-ci-secrets.yml
+# .gitlab-ci.yml avec gestion des secrets
+variables:
+  SOPS_AGE_KEY_FILE: /tmp/age-key.txt
+  VAULT_ADDR: https://vault.example.com
+
+.setup_vault: &setup_vault
+  before_script:
+    # Configurer Vault
+    - export VAULT_TOKEN="${VAULT_CI_TOKEN}"
+    - export VAULT_ADDR="${VAULT_ADDR}"
+
+.setup_sops: &setup_sops
+  before_script:
+    # Configurer SOPS avec AGE
+    - echo "${SOPS_AGE_PRIVATE_KEY}" > ${SOPS_AGE_KEY_FILE}
+    - chmod 600 ${SOPS_AGE_KEY_FILE}
+
+.setup_openstack_appcred: &setup_openstack_appcred
+  before_script:
+    # Configurer OpenStack avec Application Credentials
+    - export OS_AUTH_URL="${OPENSTACK_AUTH_URL}"
+    - export OS_APPLICATION_CREDENTIAL_ID="${OS_APP_CRED_ID}"
+    - export OS_APPLICATION_CREDENTIAL_SECRET="${OS_APP_CRED_SECRET}"
+    - export OS_AUTH_TYPE="v3applicationcredential"
+
+plan:production:
+  stage: plan
+  image: hashicorp/terraform:1.6.0
+  variables:
+    TF_ENV: production
+  before_script:
+    # Combiner les setups
+    - !reference [.setup_vault, before_script]
+    - !reference [.setup_openstack_appcred, before_script]
+    - cd ${TF_ROOT}
+    - terraform init
+  script:
+    - terraform plan -out=plan.tfplan
+  artifacts:
+    paths:
+      - ${TF_ROOT}/plan.tfplan
+  environment:
+    name: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# terraform-vault-config/scripts/create-app-credential.sh
+#!/bin/bash
+# Script pour créer et stocker un Application Credential dans Vault
+
+set -e
+
+ENVIRONMENT=${1:-production}
+DESCRIPTION="Terraform ${ENVIRONMENT} $(date +%Y-%m-%d)"
+
+echo "Création de l'Application Credential pour ${ENVIRONMENT}..."
+
+# Créer l'application credential
+CRED_JSON=$(openstack application credential create \
+  --description "${DESCRIPTION}" \
+  --role member \
+  --expiration "2026-12-31T23:59:59" \
+  "terraform-${ENVIRONMENT}" \
+  -f json)
+
+APP_CRED_ID=$(echo ${CRED_JSON} | jq -r '.id')
+APP_CRED_SECRET=$(echo ${CRED_JSON} | jq -r '.secret')
+AUTH_URL=$(echo ${CRED_JSON} | jq -r '.auth_url // "https://keystone.example.com:5000/v3"')
+
+echo "Application Credential créé: ${APP_CRED_ID}"
+
+# Stocker dans Vault
+vault kv put secret/openstack/${ENVIRONMENT} \
+  auth_url="${AUTH_URL}" \
+  app_credential_id="${APP_CRED_ID}" \
+  app_credential_secret="${APP_CRED_SECRET}"
+
+echo "Secrets stockés dans Vault: secret/openstack/${ENVIRONMENT}"
+
+# Tester l'authentification
+export OS_AUTH_URL="${AUTH_URL}"
+export OS_APPLICATION_CREDENTIAL_ID="${APP_CRED_ID}"
+export OS_APPLICATION_CREDENTIAL_SECRET="${APP_CRED_SECRET}"
+export OS_AUTH_TYPE="v3applicationcredential"
+
+echo "Test de l'authentification..."
+openstack token issue
+
+echo "Configuration complétée avec succès!"
+
+# terraform-vault-config/scripts/rotate-credentials.sh
+#!/bin/bash
+# Script de rotation des credentials
+
+set -e
+
+ENVIRONMENT=${1:-production}
+OLD_CRED_NAME="terraform-${ENVIRONMENT}-old"
+NEW_CRED_NAME="terraform-${ENVIRONMENT}"
+
+echo "Rotation des credentials pour ${ENVIRONMENT}..."
+
+# Créer nouveau credential
+NEW_CRED_JSON=$(openstack application credential create \
+  --description "Terraform ${ENVIRONMENT} $(date +%Y-%m-%d)" \
+  --role member \
+  "${NEW_CRED_NAME}" \
+  -f json)
+
+NEW_ID=$(echo ${NEW_CRED_JSON} | jq -r '.id')
+NEW_SECRET=$(echo ${NEW_CRED_JSON} | jq -r '.secret')
+
+# Mettre à jour Vault
+vault kv put secret/openstack/${ENVIRONMENT} \
+  app_credential_id="${NEW_ID}" \
+  app_credential_secret="${NEW_SECRET}"
+
+echo "Nouveaux credentials stockés dans Vault"
+
+# Tester
+export OS_APPLICATION_CREDENTIAL_ID="${NEW_ID}"
+export OS_APPLICATION_CREDENTIAL_SECRET="${NEW_SECRET}"
+openstack token issue
+
+echo "Test réussi, suppression de l'ancien credential..."
+
+# Supprimer l'ancien
+openstack application credential delete ${OLD_CRED_NAME} || true
+
+echo "Rotation complétée!"
+```
+
+> **PRA** : Cette configuration complète de gestion des secrets permet de recréer un environnement sécurisé pour Terraform avec HashiCorp Vault ou SOPS, scripts de rotation automatique des credentials, et intégration GitLab CI pour un workflow de déploiement sécurisé et reproductible.
+
 ## Checkpoint
 
 - [ ] Je comprends l'importance de ne jamais commiter de secrets en clair
@@ -477,13 +715,6 @@ openstack application credential delete terraform-old
 - [ ] J'ai testé les Application Credentials OpenStack pour Terraform
 - [ ] Je sais utiliser au moins une solution de gestion de secrets (Vault, SOPS, ou GitLab Variables)
 - [ ] J'ai vérifié que mon backend state est chiffré
-
-## Ressources
-
-- [Terraform Sensitive Variables](https://developer.hashicorp.com/terraform/language/values/variables#suppressing-values-in-cli-output)
-- [Vault Terraform Provider](https://registry.terraform.io/providers/hashicorp/vault/latest/docs)
-- [SOPS](https://github.com/mozilla/sops)
-- [OpenStack Application Credentials](https://docs.openstack.org/keystone/latest/user/application_credentials.html)
 
 ---
 

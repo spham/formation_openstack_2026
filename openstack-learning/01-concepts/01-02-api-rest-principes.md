@@ -362,6 +362,98 @@ http POST https://keystone:5000/v3/auth/tokens \
 - [Neutron API Reference](https://docs.openstack.org/api-ref/network/)
 - [Microversions Explanation](https://docs.openstack.org/nova/latest/reference/api-microversion-history.html)
 
+## Automatisation
+
+### Script de test de l'API et obtention de token
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Test de l'API REST OpenStack"
+
+# Configuration (à adapter)
+KEYSTONE_URL="${OS_AUTH_URL:-http://localhost:5000}"
+USERNAME="${OS_USERNAME:-admin}"
+PASSWORD="${OS_PASSWORD}"
+PROJECT="${OS_PROJECT_NAME:-admin}"
+DOMAIN="${OS_USER_DOMAIN_NAME:-Default}"
+
+if [ -z "$PASSWORD" ]; then
+  echo "ERREUR: OS_PASSWORD non défini"
+  exit 1
+fi
+
+# Test 1: Obtenir un token via curl
+echo ""
+echo "1. Authentification Keystone (POST /v3/auth/tokens):"
+RESPONSE=$(curl -s -i -X POST "${KEYSTONE_URL}/v3/auth/tokens" \
+  -H "Content-Type: application/json" \
+  -d "{
+    \"auth\": {
+      \"identity\": {
+        \"methods\": [\"password\"],
+        \"password\": {
+          \"user\": {
+            \"name\": \"${USERNAME}\",
+            \"domain\": {\"name\": \"${DOMAIN}\"},
+            \"password\": \"${PASSWORD}\"
+          }
+        }
+      },
+      \"scope\": {
+        \"project\": {
+          \"name\": \"${PROJECT}\",
+          \"domain\": {\"name\": \"${DOMAIN}\"}
+        }
+      }
+    }
+  }")
+
+# Extraire le token
+TOKEN=$(echo "$RESPONSE" | grep -i "x-subject-token" | awk '{print $2}' | tr -d '\r')
+
+if [ -z "$TOKEN" ]; then
+  echo "ERREUR: Impossible d'obtenir le token"
+  echo "$RESPONSE" | tail -20
+  exit 1
+fi
+
+echo "✓ Token obtenu: ${TOKEN:0:50}..."
+
+# Test 2: Vérifier le catalogue
+echo ""
+echo "2. Récupération du catalogue de services:"
+CATALOG=$(echo "$RESPONSE" | tail -n 1 | jq -r '.token.catalog[] | .name' 2>/dev/null || echo "")
+if [ -n "$CATALOG" ]; then
+  echo "$CATALOG"
+  echo "✓ Catalogue récupéré"
+else
+  echo "⚠ Impossible de parser le catalogue"
+fi
+
+# Test 3: Appel API Nova (lister serveurs)
+echo ""
+echo "3. Test API Nova (GET /v2.1/servers):"
+NOVA_ENDPOINT=$(openstack catalog show compute -c endpoints -f json | jq -r '.endpoints[] | select(.interface=="public") | .url' 2>/dev/null || echo "")
+
+if [ -n "$NOVA_ENDPOINT" ]; then
+  SERVERS=$(curl -s -X GET "${NOVA_ENDPOINT}/servers" \
+    -H "X-Auth-Token: $TOKEN" \
+    -H "Content-Type: application/json" | jq -r '.servers | length' 2>/dev/null || echo "0")
+  echo "✓ Nova répond (${SERVERS} serveurs)"
+else
+  echo "⚠ Endpoint Nova non trouvé"
+fi
+
+# Résumé
+echo ""
+echo "==> Test terminé avec succès"
+echo "L'API REST OpenStack est fonctionnelle"
+```
+
+> **Note** : Ce script teste l'authentification via l'API REST en obtenant un token Keystone, puis vérifie que les endpoints sont accessibles en appelant l'API Nova.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

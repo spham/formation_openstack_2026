@@ -471,6 +471,259 @@ flowchart TD
 - [Galera Cluster Recovery](https://galeracluster.com/library/documentation/crash-recovery.html)
 - [Ceph Disaster Recovery](https://docs.ceph.com/en/latest/rados/operations/disaster-recovery/)
 
+## Automatisation
+
+### Script DR Complet (Backup + Restore)
+
+```bash
+#!/bin/bash
+# disaster-recovery-complete.sh - Script DR complet avec backup et restore
+
+set -euo pipefail
+
+MODE=${1:-""}
+BACKUP_DATE=${2:-""}
+
+BACKUP_ROOT="/var/backup/dr"
+REMOTE_HOST="${DR_REMOTE_HOST:-dr-storage.example.com}"
+REMOTE_PATH="${DR_REMOTE_PATH:-/backups/openstack}"
+LOG_FILE="/var/log/disaster-recovery.log"
+
+# Fonctions
+log() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $*" | tee -a ${LOG_FILE}
+}
+
+error() {
+    log "ERROR: $*"
+    exit 1
+}
+
+# Fonction de backup DR complet
+dr_backup() {
+    local DATE=$(date +%Y%m%d-%H%M%S)
+    local BACKUP_DIR="${BACKUP_ROOT}/${DATE}"
+
+    log "=== BACKUP DR DÉMARRÉ ==="
+    log "Date: ${DATE}"
+
+    mkdir -p ${BACKUP_DIR}/{mariadb,configs,metadata}
+
+    # 1. Backup MariaDB complet
+    log "Backup MariaDB..."
+    DB_PASSWORD=$(grep -oP 'database_password: \K.*' /etc/kolla/passwords.yml)
+
+    docker exec mariadb mysqldump \
+        -u root -p"${DB_PASSWORD}" \
+        --all-databases \
+        --single-transaction \
+        --master-data=2 \
+        --flush-logs \
+        --routines \
+        --triggers \
+        --events \
+        | gzip > ${BACKUP_DIR}/mariadb/all-databases.sql.gz
+
+    # Checksum
+    sha256sum ${BACKUP_DIR}/mariadb/all-databases.sql.gz > ${BACKUP_DIR}/mariadb/all-databases.sql.gz.sha256
+
+    # 2. Backup configurations Kolla
+    log "Backup configurations..."
+    tar -czf ${BACKUP_DIR}/configs/kolla-full.tar.gz \
+        /etc/kolla \
+        /etc/ansible \
+        /var/lib/kolla/config_files \
+        2>/dev/null || true
+
+    # Chiffrer passwords.yml
+    gpg --symmetric --cipher-algo AES256 \
+        -o ${BACKUP_DIR}/configs/passwords.yml.gpg \
+        /etc/kolla/passwords.yml
+
+    # 3. Backup metadata OpenStack
+    log "Backup metadata OpenStack..."
+    source /etc/kolla/admin-openrc.sh
+
+    openstack image list --long -f json > ${BACKUP_DIR}/metadata/images.json
+    openstack volume list --all-projects -f json > ${BACKUP_DIR}/metadata/volumes.json
+    openstack server list --all-projects -f json > ${BACKUP_DIR}/metadata/instances.json
+    openstack network list -f json > ${BACKUP_DIR}/metadata/networks.json
+    openstack router list -f json > ${BACKUP_DIR}/metadata/routers.json
+    openstack project list -f json > ${BACKUP_DIR}/metadata/projects.json
+
+    # 4. Créer manifest
+    log "Création manifest..."
+    cat > ${BACKUP_DIR}/manifest.json << EOF
+{
+  "date": "${DATE}",
+  "timestamp": $(date +%s),
+  "openstack_version": "$(openstack --version 2>&1)",
+  "kolla_version": "$(cat /opt/kolla-ansible/setup.cfg | grep version | head -1 | cut -d= -f2 | tr -d ' ')",
+  "components": {
+    "mariadb": "mariadb/all-databases.sql.gz",
+    "configs": "configs/kolla-full.tar.gz",
+    "passwords": "configs/passwords.yml.gpg"
+  },
+  "checksums": {
+    "mariadb": "$(cat ${BACKUP_DIR}/mariadb/all-databases.sql.gz.sha256 | cut -d' ' -f1)",
+    "configs": "$(sha256sum ${BACKUP_DIR}/configs/kolla-full.tar.gz | cut -d' ' -f1)"
+  },
+  "size_bytes": $(du -sb ${BACKUP_DIR} | cut -f1)
+}
+EOF
+
+    # 5. Transfer vers site DR
+    log "Transfer vers site DR: ${REMOTE_HOST}..."
+    rsync -avz --progress \
+        ${BACKUP_DIR}/ \
+        ${REMOTE_HOST}:${REMOTE_PATH}/${DATE}/ || log "WARNING: Remote transfer failed"
+
+    log "=== BACKUP DR TERMINÉ ==="
+    log "Emplacement local: ${BACKUP_DIR}"
+    log "Emplacement distant: ${REMOTE_HOST}:${REMOTE_PATH}/${DATE}"
+    log "Taille: $(du -sh ${BACKUP_DIR} | cut -f1)"
+}
+
+# Fonction de restore DR
+dr_restore() {
+    local RESTORE_DATE=$1
+
+    if [ -z "${RESTORE_DATE}" ]; then
+        error "Usage: $0 restore <backup-date>"
+    fi
+
+    log "=== RESTORE DR DÉMARRÉ ==="
+    log "Restore depuis backup: ${RESTORE_DATE}"
+
+    local RESTORE_DIR="/var/restore/${RESTORE_DATE}"
+    mkdir -p ${RESTORE_DIR}
+
+    # 1. Télécharger depuis site DR
+    log "Téléchargement depuis site DR..."
+    rsync -avz --progress \
+        ${REMOTE_HOST}:${REMOTE_PATH}/${RESTORE_DATE}/ \
+        ${RESTORE_DIR}/
+
+    # 2. Vérifier le manifest
+    if [ ! -f ${RESTORE_DIR}/manifest.json ]; then
+        error "Manifest non trouvé!"
+    fi
+
+    log "Manifest:"
+    cat ${RESTORE_DIR}/manifest.json | tee -a ${LOG_FILE}
+
+    # 3. Vérifier les checksums
+    log "Vérification des checksums..."
+    cd ${RESTORE_DIR}
+
+    EXPECTED_DB=$(jq -r '.checksums.mariadb' manifest.json)
+    ACTUAL_DB=$(sha256sum mariadb/all-databases.sql.gz | cut -d' ' -f1)
+
+    if [ "${EXPECTED_DB}" != "${ACTUAL_DB}" ]; then
+        error "Checksum MariaDB invalide!"
+    fi
+    log "Checksums OK"
+
+    # 4. Confirmation
+    log ""
+    log "ATTENTION: Cette opération va:"
+    log "  - Arrêter tous les services OpenStack"
+    log "  - Restaurer les bases de données"
+    log "  - Restaurer les configurations"
+    log "  - Redémarrer les services"
+    log ""
+
+    read -p "Continuer? (taper 'YES' en majuscules): " CONFIRM
+    if [ "${CONFIRM}" != "YES" ]; then
+        log "Restore annulé par l'utilisateur"
+        exit 0
+    fi
+
+    # 5. Arrêter les services
+    log "Arrêt des services OpenStack..."
+    kolla-ansible -i /etc/kolla/inventory stop --yes-i-really-really-mean-it
+
+    # 6. Restaurer MariaDB
+    log "Restauration MariaDB..."
+    DB_PASSWORD=$(grep -oP 'database_password: \K.*' /etc/kolla/passwords.yml)
+
+    zcat ${RESTORE_DIR}/mariadb/all-databases.sql.gz | \
+        docker exec -i mariadb mysql -u root -p"${DB_PASSWORD}"
+
+    # 7. Restaurer configurations (optionnel, attention aux changements)
+    log "Restauration configurations..."
+    # tar -xzf ${RESTORE_DIR}/configs/kolla-full.tar.gz -C /
+
+    # 8. Redémarrer les services
+    log "Redémarrage des services OpenStack..."
+    kolla-ansible -i /etc/kolla/inventory deploy
+
+    # 9. Vérifications
+    log "Vérifications post-restore..."
+    source /etc/kolla/admin-openrc.sh
+
+    openstack service list | tee -a ${LOG_FILE}
+    openstack compute service list | tee -a ${LOG_FILE}
+    openstack network agent list | tee -a ${LOG_FILE}
+
+    log "=== RESTORE DR TERMINÉ ==="
+}
+
+# Fonction de test DR
+dr_test() {
+    log "=== TEST DR ==="
+
+    # Vérifier la disponibilité du site DR
+    log "Test connectivité site DR..."
+    if ssh -o ConnectTimeout=5 ${REMOTE_HOST} "echo OK" &>/dev/null; then
+        log "Site DR accessible: OK"
+    else
+        error "Site DR inaccessible!"
+    fi
+
+    # Lister les backups disponibles
+    log "Backups disponibles sur le site DR:"
+    ssh ${REMOTE_HOST} "ls -lh ${REMOTE_PATH}/" | tee -a ${LOG_FILE}
+
+    # Vérifier le dernier backup
+    LATEST=$(ssh ${REMOTE_HOST} "ls -t ${REMOTE_PATH} | head -1")
+    if [ -n "${LATEST}" ]; then
+        log "Dernier backup: ${LATEST}"
+
+        # Vérifier l'intégrité
+        log "Vérification intégrité du dernier backup..."
+        ssh ${REMOTE_HOST} "cd ${REMOTE_PATH}/${LATEST} && sha256sum -c <(jq -r '.checksums | to_entries | .[] | \"\(.value)  \(.key)\"' manifest.json | sed 's/mariadb/mariadb\/all-databases.sql.gz/' | sed 's/configs/configs\/kolla-full.tar.gz/')" && \
+            log "Intégrité: OK" || log "WARNING: Problème d'intégrité"
+    fi
+
+    log "=== TEST DR TERMINÉ ==="
+}
+
+# Main
+case "${MODE}" in
+    backup)
+        dr_backup
+        ;;
+    restore)
+        dr_restore "${BACKUP_DATE}"
+        ;;
+    test)
+        dr_test
+        ;;
+    *)
+        echo "Usage: $0 {backup|restore|test} [backup-date]"
+        echo ""
+        echo "Exemples:"
+        echo "  $0 backup                     # Créer un backup DR"
+        echo "  $0 restore 20240115-020000    # Restaurer depuis un backup"
+        echo "  $0 test                       # Tester le DR"
+        exit 1
+        ;;
+esac
+```
+
+> **PRA** : Ce script unifié gère le cycle complet de disaster recovery : backup automatisé avec transfer offsite, restore avec vérifications de checksums, et tests de validité des backups. Il est essentiel de tester régulièrement le restore pour garantir la récupérabilité.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-11-documentation-runbooks]]

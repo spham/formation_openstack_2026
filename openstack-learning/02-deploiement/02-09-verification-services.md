@@ -430,6 +430,219 @@ echo "╚═══════════════════════�
 | Cinder | Service down | volume service list | Vérifier VG, driver |
 | Horizon | 500 Error | docker logs horizon | Vérifier memcached, keystone |
 
+## Ressources
+
+- [OpenStack Health Check](https://docs.openstack.org/operations-guide/ops-maintenance-determine-cloud-health.html)
+- [Kolla-Ansible Troubleshooting](https://docs.openstack.org/kolla-ansible/latest/user/troubleshooting.html)
+- [OpenStack Service Status](https://docs.openstack.org/api-ref/)
+
+## Automatisation
+
+### Script Healthcheck Complet Tous Services
+
+```bash
+#!/bin/bash
+# healthcheck-all-services.sh
+set -euo pipefail
+
+source /etc/kolla/admin-openrc.sh 2>/dev/null || {
+    echo "❌ Impossible de charger admin-openrc.sh"
+    exit 1
+}
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m'
+
+pass() { echo -e "${GREEN}✅ $1${NC}"; }
+fail() { echo -e "${RED}❌ $1${NC}"; }
+warn() { echo -e "${YELLOW}⚠️  $1${NC}"; }
+
+echo "╔════════════════════════════════════════╗"
+echo "║   OpenStack Healthcheck Complet         ║"
+echo "╚════════════════════════════════════════╝"
+
+SCORE=0
+TOTAL=0
+
+# 1. Conteneurs
+echo -e "\n[1/10] Conteneurs Docker"
+((TOTAL++))
+CONT_TOTAL=$(docker ps -q --filter "label=kolla_service" | wc -l)
+CONT_RUN=$(docker ps -q --filter "label=kolla_service" --filter "status=running" | wc -l)
+if [ "$CONT_TOTAL" -eq "$CONT_RUN" ] && [ "$CONT_RUN" -gt 20 ]; then
+    pass "Tous les conteneurs running ($CONT_RUN/$CONT_TOTAL)"
+    ((SCORE++))
+else
+    fail "Conteneurs problématiques: $((CONT_TOTAL-CONT_RUN))/$CONT_TOTAL"
+fi
+
+# 2. Keystone
+echo -e "\n[2/10] Keystone (Identity)"
+((TOTAL++))
+if openstack token issue &>/dev/null; then
+    TOKEN_EXPIRES=$(openstack token issue -f value -c expires)
+    pass "Token émis (expire: $TOKEN_EXPIRES)"
+    ((SCORE++))
+else
+    fail "Échec émission token"
+fi
+
+# 3. Catalogue
+echo -e "\n[3/10] Catalogue de services"
+((TOTAL++))
+SERVICES=$(openstack service list -f value | wc -l)
+if [ "$SERVICES" -ge 6 ]; then
+    pass "$SERVICES services enregistrés"
+    ((SCORE++))
+else
+    warn "Seulement $SERVICES services (minimum attendu: 6)"
+fi
+
+# 4. Nova
+echo -e "\n[4/10] Nova (Compute)"
+((TOTAL++))
+NOVA_UP=$(openstack compute service list -f value -c State 2>/dev/null | grep -c "up" || echo 0)
+NOVA_TOTAL=$(openstack compute service list -f value 2>/dev/null | wc -l)
+if [ "$NOVA_UP" -eq "$NOVA_TOTAL" ] && [ "$NOVA_TOTAL" -gt 0 ]; then
+    pass "Tous les services up ($NOVA_UP/$NOVA_TOTAL)"
+    ((SCORE++))
+else
+    fail "Services down: $((NOVA_TOTAL-NOVA_UP))/$NOVA_TOTAL"
+fi
+
+# 5. Neutron
+echo -e "\n[5/10] Neutron (Network)"
+((TOTAL++))
+NEUTRON_UP=$(openstack network agent list -f value -c Alive 2>/dev/null | grep -c ":-)" || echo 0)
+NEUTRON_TOTAL=$(openstack network agent list -f value 2>/dev/null | wc -l)
+if [ "$NEUTRON_UP" -eq "$NEUTRON_TOTAL" ] && [ "$NEUTRON_TOTAL" -gt 0 ]; then
+    pass "Tous les agents up ($NEUTRON_UP/$NEUTRON_TOTAL)"
+    ((SCORE++))
+else
+    fail "Agents down: $((NEUTRON_TOTAL-NEUTRON_UP))/$NEUTRON_TOTAL"
+fi
+
+# 6. Placement
+echo -e "\n[6/10] Placement"
+((TOTAL++))
+RP_COUNT=$(openstack resource provider list -f value 2>/dev/null | wc -l)
+if [ "$RP_COUNT" -ge 1 ]; then
+    pass "$RP_COUNT resource provider(s)"
+    ((SCORE++))
+else
+    fail "Aucun resource provider"
+fi
+
+# 7. Glance
+echo -e "\n[7/10] Glance (Image)"
+((TOTAL++))
+if openstack image list &>/dev/null; then
+    IMG_COUNT=$(openstack image list -f value | wc -l)
+    pass "API fonctionnelle ($IMG_COUNT image(s))"
+    ((SCORE++))
+else
+    fail "API Glance non accessible"
+fi
+
+# 8. Cinder
+echo -e "\n[8/10] Cinder (Volume)"
+((TOTAL++))
+CINDER_UP=$(openstack volume service list -f value -c State 2>/dev/null | grep -c "up" || echo 0)
+CINDER_TOTAL=$(openstack volume service list -f value 2>/dev/null | wc -l)
+if [ "$CINDER_TOTAL" -eq 0 ]; then
+    warn "Cinder non activé"
+elif [ "$CINDER_UP" -eq "$CINDER_TOTAL" ]; then
+    pass "Tous les services up ($CINDER_UP/$CINDER_TOTAL)"
+    ((SCORE++))
+else
+    fail "Services down: $((CINDER_TOTAL-CINDER_UP))/$CINDER_TOTAL"
+fi
+
+# 9. Horizon
+echo -e "\n[9/10] Horizon (Dashboard)"
+((TOTAL++))
+VIP=$(grep kolla_internal_vip_address /etc/kolla/globals.yml 2>/dev/null | awk '{print $2}' | tr -d '"' || echo "localhost")
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://${VIP}/" 2>/dev/null || echo "000")
+if [ "$HTTP_CODE" == "200" ] || [ "$HTTP_CODE" == "302" ]; then
+    pass "Dashboard accessible (HTTP $HTTP_CODE)"
+    ((SCORE++))
+else
+    fail "Dashboard non accessible (HTTP $HTTP_CODE)"
+fi
+
+# 10. Réseau OVS
+echo -e "\n[10/10] Open vSwitch"
+((TOTAL++))
+if ovs-vsctl br-exists br-int && ovs-vsctl br-exists br-ex; then
+    pass "Bridges OVS configurés"
+    ((SCORE++))
+else
+    fail "Bridges OVS manquants"
+fi
+
+# Score final
+echo -e "\n╔════════════════════════════════════════╗"
+PERCENT=$((SCORE * 100 / TOTAL))
+echo "║         Score: $SCORE/$TOTAL ($PERCENT%)             ║"
+
+if [ "$SCORE" -eq "$TOTAL" ]; then
+    echo "║         🎉 Système 100% opérationnel    ║"
+    EXIT_CODE=0
+elif [ "$SCORE" -ge $((TOTAL * 8 / 10)) ]; then
+    echo "║         ✅ Système opérationnel          ║"
+    EXIT_CODE=0
+else
+    echo "║         ⚠️  Problèmes détectés           ║"
+    EXIT_CODE=1
+fi
+
+echo "╚════════════════════════════════════════╝"
+
+exit $EXIT_CODE
+```
+
+> **PRA** : Ce script healthcheck complet permet de valider rapidement l'état de tous les services OpenStack après un redémarrage.
+
+### Monitoring Continu
+
+```bash
+#!/bin/bash
+# monitor-services.sh
+# Monitoring en continu des services critiques
+
+INTERVAL="${1:-30}"
+
+watch -n "$INTERVAL" '
+source /etc/kolla/admin-openrc.sh 2>/dev/null
+
+echo "=== OpenStack Services Monitor ==="
+echo "Mis à jour: $(date)"
+echo ""
+
+echo "[Conteneurs]"
+docker ps --filter "label=kolla_service" --format "{{.Names}}: {{.Status}}" | \
+    grep -v "Up" | head -5 || echo "  Tous OK"
+
+echo ""
+echo "[Nova Services]"
+openstack compute service list --format value -c Binary -c State -c Status 2>/dev/null | \
+    grep -v "up.*enabled" | head -5 || echo "  Tous up"
+
+echo ""
+echo "[Neutron Agents]"
+openstack network agent list --format value -c "Agent Type" -c Alive 2>/dev/null | \
+    grep -v ":-)" | head -5 || echo "  Tous alive"
+
+echo ""
+echo "[Ressources]"
+echo "  CPU: $(top -bn1 | grep "Cpu(s)" | awk "{print \$2}" | cut -d% -f1)%"
+echo "  RAM: $(free -h | awk "/^Mem:/{printf \"%s/%s (%.1f%%)\", \$3, \$2, \$3/\$2*100}")"
+echo "  Disque: $(df -h / | awk "NR==2{print \$5}")"
+'
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -439,12 +652,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Tous les agents Neutron sont "alive" avec `openstack network agent list`
 - [ ] Au moins un resource provider existe dans Placement
 - [ ] Horizon est accessible via navigateur avec les credentials admin
-
-## Ressources
-
-- [OpenStack Health Check](https://docs.openstack.org/operations-guide/ops-maintenance-determine-cloud-health.html)
-- [Kolla-Ansible Troubleshooting](https://docs.openstack.org/kolla-ansible/latest/user/troubleshooting.html)
-- [OpenStack Service Status](https://docs.openstack.org/api-ref/)
 
 ---
 

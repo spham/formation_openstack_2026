@@ -539,6 +539,254 @@ output "all_network_ids" {
 | "Security group rule exists" | Règle dupliquée | Vérifier les règles existantes |
 | "Quota exceeded" | Limite de réseaux/routeurs | Augmenter les quotas projet |
 
+## Ressources
+
+- [Terraform Networking Resources](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
+- [Module Composition](https://developer.hashicorp.com/terraform/language/modules/develop/composition)
+
+## Automatisation
+
+### Module Réseau Projet Complet
+
+```hcl
+# modules/project-network/main.tf
+terraform {
+  required_version = ">= 1.5.0"
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+locals {
+  prefix = "${var.project_name}-${var.environment}"
+
+  # Calcul automatique gateway et pool
+  network_parts  = split("/", var.network_cidr)
+  network_octets = split(".", local.network_parts[0])
+  gateway_ip     = "${local.network_octets[0]}.${local.network_octets[1]}.${local.network_octets[2]}.1"
+
+  default_pool = {
+    start = "${local.network_octets[0]}.${local.network_octets[1]}.${local.network_octets[2]}.10"
+    end   = "${local.network_octets[0]}.${local.network_octets[1]}.${local.network_octets[2]}.250"
+  }
+
+  allocation_pool = var.allocation_pool != null ? var.allocation_pool : local.default_pool
+}
+
+# Réseau externe
+data "openstack_networking_network_v2" "external" {
+  count = var.create_router ? 1 : 0
+  name  = var.external_network_name
+}
+
+# Réseau privé
+resource "openstack_networking_network_v2" "network" {
+  name           = "${local.prefix}-network"
+  admin_state_up = true
+}
+
+# Sous-réseau
+resource "openstack_networking_subnet_v2" "subnet" {
+  name            = "${local.prefix}-subnet"
+  network_id      = openstack_networking_network_v2.network.id
+  cidr            = var.network_cidr
+  ip_version      = 4
+  gateway_ip      = local.gateway_ip
+  enable_dhcp     = var.enable_dhcp
+  dns_nameservers = var.dns_nameservers
+
+  allocation_pool {
+    start = local.allocation_pool.start
+    end   = local.allocation_pool.end
+  }
+}
+
+# Routeur
+resource "openstack_networking_router_v2" "router" {
+  count               = var.create_router ? 1 : 0
+  name                = "${local.prefix}-router"
+  admin_state_up      = true
+  external_network_id = data.openstack_networking_network_v2.external[0].id
+}
+
+resource "openstack_networking_router_interface_v2" "interface" {
+  count     = var.create_router ? 1 : 0
+  router_id = openstack_networking_router_v2.router[0].id
+  subnet_id = openstack_networking_subnet_v2.subnet.id
+}
+
+# Security Groups
+resource "openstack_networking_secgroup_v2" "base" {
+  name        = "${local.prefix}-base-sg"
+  description = "Security group de base pour ${var.project_name}"
+}
+
+# Règles dynamiques
+resource "openstack_networking_secgroup_rule_v2" "ssh" {
+  count             = var.allow_ssh ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = var.ssh_allowed_cidr
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "icmp" {
+  count             = var.allow_icmp ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "icmp"
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "http" {
+  count             = var.allow_http ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "https" {
+  count             = var.allow_https ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 443
+  port_range_max    = 443
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+# Security group interne
+resource "openstack_networking_secgroup_v2" "internal" {
+  name        = "${local.prefix}-internal-sg"
+  description = "Trafic interne projet"
+}
+
+resource "openstack_networking_secgroup_rule_v2" "internal_ingress" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  remote_ip_prefix  = var.network_cidr
+  security_group_id = openstack_networking_secgroup_v2.internal.id
+}
+
+# modules/project-network/variables.tf
+variable "project_name" {
+  description = "Nom du projet"
+  type        = string
+}
+
+variable "environment" {
+  description = "Environnement"
+  type        = string
+}
+
+variable "network_cidr" {
+  description = "CIDR du réseau"
+  type        = string
+}
+
+variable "dns_nameservers" {
+  description = "Serveurs DNS"
+  type        = list(string)
+  default     = ["8.8.8.8", "8.8.4.4"]
+}
+
+variable "allocation_pool" {
+  description = "Pool d'allocation DHCP"
+  type = object({
+    start = string
+    end   = string
+  })
+  default = null
+}
+
+variable "external_network_name" {
+  description = "Nom du réseau externe"
+  type        = string
+  default     = "external-net"
+}
+
+variable "create_router" {
+  description = "Créer un routeur"
+  type        = bool
+  default     = true
+}
+
+variable "enable_dhcp" {
+  description = "Activer DHCP"
+  type        = bool
+  default     = true
+}
+
+variable "allow_ssh" {
+  description = "Autoriser SSH"
+  type        = bool
+  default     = true
+}
+
+variable "allow_icmp" {
+  description = "Autoriser ICMP"
+  type        = bool
+  default     = true
+}
+
+variable "allow_http" {
+  description = "Autoriser HTTP"
+  type        = bool
+  default     = false
+}
+
+variable "allow_https" {
+  description = "Autoriser HTTPS"
+  type        = bool
+  default     = false
+}
+
+variable "ssh_allowed_cidr" {
+  description = "CIDR autorisé pour SSH"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
+# modules/project-network/outputs.tf
+output "network_id" {
+  value = openstack_networking_network_v2.network.id
+}
+
+output "subnet_id" {
+  value = openstack_networking_subnet_v2.subnet.id
+}
+
+output "router_id" {
+  value = var.create_router ? openstack_networking_router_v2.router[0].id : null
+}
+
+output "base_sg_id" {
+  value = openstack_networking_secgroup_v2.base.id
+}
+
+output "internal_sg_id" {
+  value = openstack_networking_secgroup_v2.internal.id
+}
+
+output "network_cidr" {
+  value = var.network_cidr
+}
+```
+
+> **PRA** : Ce module réseau projet permet de recréer une infrastructure réseau complète par environnement de manière reproductible avec calcul automatique des pools DHCP et règles de sécurité configurables.
+
 ## Checkpoint
 
 - [ ] J'ai créé un module réseau projet complet et réutilisable
@@ -546,11 +794,6 @@ output "all_network_ids" {
 - [ ] J'ai testé le déploiement d'environnements multiples (dev, staging, prod) avec for_each
 - [ ] Je comprends comment composer les modules (réseau + compute)
 - [ ] J'ai utilisé les outputs du module réseau pour déployer des instances
-
-## Ressources
-
-- [Terraform Networking Resources](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
-- [Module Composition](https://developer.hashicorp.com/terraform/language/modules/develop/composition)
 
 ---
 

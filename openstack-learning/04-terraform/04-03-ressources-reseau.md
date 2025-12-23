@@ -346,6 +346,197 @@ output "floating_ips" {
 | "Router interface add failed" | Subnet déjà connecté | Vérifier les interfaces existantes |
 | "Security group rule conflict" | Règle dupliquée | Vérifier les règles existantes |
 
+## Ressources
+
+- [openstack_networking_network_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
+- [openstack_networking_secgroup_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_v2)
+- [openstack_networking_floatingip_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_floatingip_v2)
+
+## Automatisation
+
+### Module Réseau Complet
+
+```hcl
+# modules/network/main.tf
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+# Data source réseau externe
+data "openstack_networking_network_v2" "external" {
+  name     = var.external_network_name
+  external = true
+}
+
+# Réseau privé
+resource "openstack_networking_network_v2" "network" {
+  name           = "${var.name_prefix}-network"
+  admin_state_up = true
+}
+
+# Sous-réseau
+resource "openstack_networking_subnet_v2" "subnet" {
+  name            = "${var.name_prefix}-subnet"
+  network_id      = openstack_networking_network_v2.network.id
+  cidr            = var.subnet_cidr
+  ip_version      = 4
+  dns_nameservers = var.dns_nameservers
+
+  allocation_pool {
+    start = var.allocation_pool_start
+    end   = var.allocation_pool_end
+  }
+}
+
+# Routeur
+resource "openstack_networking_router_v2" "router" {
+  name                = "${var.name_prefix}-router"
+  admin_state_up      = true
+  external_network_id = data.openstack_networking_network_v2.external.id
+}
+
+# Interface routeur
+resource "openstack_networking_router_interface_v2" "interface" {
+  router_id = openstack_networking_router_v2.router.id
+  subnet_id = openstack_networking_subnet_v2.subnet.id
+}
+
+# Security group base
+resource "openstack_networking_secgroup_v2" "base" {
+  name        = "${var.name_prefix}-base-sg"
+  description = "Security group de base"
+}
+
+# Règles SSH et ICMP
+resource "openstack_networking_secgroup_rule_v2" "ssh" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 22
+  port_range_max    = 22
+  remote_ip_prefix  = var.ssh_allowed_cidr
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "icmp" {
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "icmp"
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.base.id
+}
+
+# Security group web
+resource "openstack_networking_secgroup_v2" "web" {
+  count       = var.create_web_sg ? 1 : 0
+  name        = "${var.name_prefix}-web-sg"
+  description = "Security group pour serveurs web"
+}
+
+resource "openstack_networking_secgroup_rule_v2" "http" {
+  count             = var.create_web_sg ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 80
+  port_range_max    = 80
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.web[0].id
+}
+
+resource "openstack_networking_secgroup_rule_v2" "https" {
+  count             = var.create_web_sg ? 1 : 0
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = "tcp"
+  port_range_min    = 443
+  port_range_max    = 443
+  remote_ip_prefix  = "0.0.0.0/0"
+  security_group_id = openstack_networking_secgroup_v2.web[0].id
+}
+
+# modules/network/variables.tf
+variable "name_prefix" {
+  description = "Préfixe pour les noms de ressources"
+  type        = string
+}
+
+variable "subnet_cidr" {
+  description = "CIDR du sous-réseau"
+  type        = string
+  default     = "192.168.100.0/24"
+}
+
+variable "allocation_pool_start" {
+  description = "Début du pool DHCP"
+  type        = string
+  default     = "192.168.100.10"
+}
+
+variable "allocation_pool_end" {
+  description = "Fin du pool DHCP"
+  type        = string
+  default     = "192.168.100.250"
+}
+
+variable "dns_nameservers" {
+  description = "Serveurs DNS"
+  type        = list(string)
+  default     = ["8.8.8.8", "8.8.4.4"]
+}
+
+variable "external_network_name" {
+  description = "Nom du réseau externe"
+  type        = string
+  default     = "external-net"
+}
+
+variable "ssh_allowed_cidr" {
+  description = "CIDR autorisé pour SSH"
+  type        = string
+  default     = "0.0.0.0/0"
+}
+
+variable "create_web_sg" {
+  description = "Créer un security group web"
+  type        = bool
+  default     = false
+}
+
+# modules/network/outputs.tf
+output "network_id" {
+  description = "ID du réseau"
+  value       = openstack_networking_network_v2.network.id
+}
+
+output "subnet_id" {
+  description = "ID du sous-réseau"
+  value       = openstack_networking_subnet_v2.subnet.id
+}
+
+output "router_id" {
+  description = "ID du routeur"
+  value       = openstack_networking_router_v2.router.id
+}
+
+output "base_sg_id" {
+  description = "ID du security group base"
+  value       = openstack_networking_secgroup_v2.base.id
+}
+
+output "web_sg_id" {
+  description = "ID du security group web"
+  value       = var.create_web_sg ? openstack_networking_secgroup_v2.web[0].id : null
+}
+```
+
+> **PRA** : Ce module Terraform permet de recréer une infrastructure réseau complète (network, subnet, router, security groups) de manière reproductible avec support multi-environnement et règles de sécurité configurables.
+
 ## Checkpoint
 
 - [ ] J'ai créé une infrastructure réseau complète (réseau, sous-réseau, routeur)
@@ -353,12 +544,6 @@ output "floating_ips" {
 - [ ] J'ai testé l'allocation et l'association de floating IPs
 - [ ] Je comprends la création de ports avec IP fixe
 - [ ] Je sais déployer une architecture multi-tier avec for_each
-
-## Ressources
-
-- [openstack_networking_network_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
-- [openstack_networking_secgroup_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_secgroup_v2)
-- [openstack_networking_floatingip_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_floatingip_v2)
 
 ---
 

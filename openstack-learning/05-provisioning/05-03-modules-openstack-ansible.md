@@ -580,6 +580,240 @@ graph TD
 - [Module Index](https://docs.ansible.com/ansible/latest/collections/openstack/cloud/#modules)
 - [OpenStack SDK](https://docs.openstack.org/openstacksdk/latest/)
 
+## Automatisation
+
+### Playbook Infrastructure Complète avec Tous les Modules
+
+```yaml
+---
+# playbooks/full-infrastructure.yml
+- name: Deploy complete infrastructure with all OpenStack modules
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cloud_name: mycloud
+    project_name: full-stack
+    environment: production
+    admin_cidr: 203.0.113.0/24
+
+  tasks:
+    # === NETWORK ===
+    - name: Create network
+      openstack.cloud.network:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-network"
+        state: present
+      register: network
+
+    - name: Create subnet
+      openstack.cloud.subnet:
+        cloud: "{{ cloud_name }}"
+        network_name: "{{ network.network.name }}"
+        name: "{{ project_name }}-subnet"
+        cidr: 10.0.100.0/24
+        gateway_ip: 10.0.100.1
+        enable_dhcp: true
+        dns_nameservers:
+          - 8.8.8.8
+          - 1.1.1.1
+        allocation_pool_start: 10.0.100.10
+        allocation_pool_end: 10.0.100.250
+      register: subnet
+
+    - name: Create router
+      openstack.cloud.router:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-router"
+        network: external-net
+        interfaces:
+          - "{{ subnet.subnet.name }}"
+
+    # === SECURITY GROUPS ===
+    - name: Create base security group
+      openstack.cloud.security_group:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-base-sg"
+        description: "Base security for all instances"
+
+    - name: Add base security rules
+      openstack.cloud.security_group_rule:
+        cloud: "{{ cloud_name }}"
+        security_group: "{{ project_name }}-base-sg"
+        protocol: "{{ item.proto }}"
+        port_range_min: "{{ item.port_min | default(omit) }}"
+        port_range_max: "{{ item.port_max | default(omit) }}"
+        remote_ip_prefix: "{{ item.cidr }}"
+        direction: ingress
+      loop:
+        - { proto: tcp, port_min: 22, port_max: 22, cidr: "{{ admin_cidr }}" }
+        - { proto: icmp, cidr: "0.0.0.0/0" }
+
+    - name: Create web security group
+      openstack.cloud.security_group:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-web-sg"
+        description: "Web servers security group"
+
+    - name: Add web security rules
+      openstack.cloud.security_group_rule:
+        cloud: "{{ cloud_name }}"
+        security_group: "{{ project_name }}-web-sg"
+        protocol: tcp
+        port_range_min: "{{ item }}"
+        port_range_max: "{{ item }}"
+        remote_ip_prefix: 0.0.0.0/0
+        direction: ingress
+      loop: [80, 443]
+
+    - name: Create database security group
+      openstack.cloud.security_group:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-db-sg"
+        description: "Database servers security group"
+
+    - name: Add database security rules
+      openstack.cloud.security_group_rule:
+        cloud: "{{ cloud_name }}"
+        security_group: "{{ project_name }}-db-sg"
+        protocol: tcp
+        port_range_min: "{{ item }}"
+        port_range_max: "{{ item }}"
+        remote_group: "{{ project_name }}-web-sg"
+        direction: ingress
+      loop: [3306, 5432]
+
+    # === KEYPAIR ===
+    - name: Create keypair
+      openstack.cloud.keypair:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-key"
+        public_key_file: ~/.ssh/id_rsa.pub
+
+    # === VOLUMES ===
+    - name: Create database boot volume
+      openstack.cloud.volume:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-db-boot"
+        size: 50
+        image: ubuntu-22.04
+        bootable: true
+        volume_type: ssd
+
+    - name: Create database data volume
+      openstack.cloud.volume:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-db-data"
+        size: 200
+        volume_type: ssd
+        description: "PostgreSQL data volume"
+
+    # === INSTANCES ===
+    - name: Create web servers
+      openstack.cloud.server:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-web-{{ item }}"
+        image: ubuntu-22.04
+        flavor: m1.medium
+        key_name: "{{ project_name }}-key"
+        security_groups:
+          - "{{ project_name }}-base-sg"
+          - "{{ project_name }}-web-sg"
+        network: "{{ network.network.name }}"
+        auto_ip: true
+        wait: true
+        timeout: 600
+        meta:
+          role: webserver
+          environment: "{{ environment }}"
+          project: "{{ project_name }}"
+          tier: frontend
+      loop: [1, 2, 3]
+      register: web_servers
+
+    - name: Create database server from volume
+      openstack.cloud.server:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-db-01"
+        flavor: m1.large
+        key_name: "{{ project_name }}-key"
+        security_groups:
+          - "{{ project_name }}-base-sg"
+          - "{{ project_name }}-db-sg"
+        network: "{{ network.network.name }}"
+        boot_volume: "{{ project_name }}-db-boot"
+        wait: true
+        meta:
+          role: database
+          environment: "{{ environment }}"
+          project: "{{ project_name }}"
+          tier: data
+      register: db_server
+
+    - name: Attach data volume to database
+      openstack.cloud.server_volume:
+        cloud: "{{ cloud_name }}"
+        server: "{{ db_server.server.name }}"
+        volume: "{{ project_name }}-db-data"
+        device: /dev/vdb
+
+    # === FLOATING IPs ===
+    - name: Allocate floating IPs for web servers
+      openstack.cloud.floating_ip:
+        cloud: "{{ cloud_name }}"
+        server: "{{ item.server.name }}"
+        network: external-net
+        wait: true
+      loop: "{{ web_servers.results }}"
+      register: web_fips
+
+    # === SNAPSHOTS ===
+    - name: Create volume snapshot for backup
+      openstack.cloud.volume_snapshot:
+        cloud: "{{ cloud_name }}"
+        volume: "{{ project_name }}-db-data"
+        name: "{{ project_name }}-db-snapshot-{{ ansible_date_time.date }}"
+        description: "Daily backup"
+        force: true
+
+    # === OUTPUTS ===
+    - name: Display infrastructure summary
+      debug:
+        msg: |
+          === Infrastructure Deployed ===
+          Network: {{ network.network.name }} ({{ subnet.subnet.cidr }})
+          Router: {{ project_name }}-router
+
+          Web Servers:
+          {% for server in web_servers.results %}
+          - {{ server.server.name }}: {{ server.server.public_v4 }}
+          {% endfor %}
+
+          Database Server:
+          - {{ db_server.server.name }}: {{ db_server.server.private_v4 }}
+
+          Volumes:
+          - {{ project_name }}-db-boot (50GB SSD)
+          - {{ project_name }}-db-data (200GB SSD)
+
+          Security Groups:
+          - {{ project_name }}-base-sg (SSH + ICMP)
+          - {{ project_name }}-web-sg (HTTP/HTTPS)
+          - {{ project_name }}-db-sg (MySQL/PostgreSQL)
+
+    - name: Save infrastructure state
+      copy:
+        content: |
+          {
+            "network_id": "{{ network.network.id }}",
+            "subnet_id": "{{ subnet.subnet.id }}",
+            "web_servers": {{ web_servers.results | to_json }},
+            "database": {{ db_server | to_json }}
+          }
+        dest: "/tmp/{{ project_name }}-infrastructure.json"
+```
+
+> **PRA** : Ce playbook complet démontre l'utilisation de tous les modules essentiels openstack.cloud pour provisionner une infrastructure complète (réseau, security groups, volumes, instances) de manière déclarative et reproductible.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

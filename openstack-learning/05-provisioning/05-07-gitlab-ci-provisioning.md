@@ -621,6 +621,483 @@ ANSIBLE_VAULT_PASSWORD: xxx (Protected, Masked)
 - [GitLab Terraform Integration](https://docs.gitlab.com/ee/user/infrastructure/iac/)
 - [GitLab Environments](https://docs.gitlab.com/ee/ci/environments/)
 
+## Automatisation
+
+### Pipeline GitLab CI Complète Provisioning
+
+```yaml
+# .gitlab-ci.yml - Pipeline complète pour provisioning OpenStack
+
+stages:
+  - validate
+  - build-images
+  - plan
+  - deploy-infra
+  - configure
+  - test
+  - promote
+  - cleanup
+
+# ===== VARIABLES GLOBALES =====
+variables:
+  TF_ROOT: ${CI_PROJECT_DIR}/terraform/environments/${TF_ENV}
+  ANSIBLE_ROOT: ${CI_PROJECT_DIR}/ansible
+  PACKER_ROOT: ${CI_PROJECT_DIR}/packer
+  TF_STATE_NAME: ${TF_ENV}
+  ANSIBLE_HOST_KEY_CHECKING: "False"
+  ANSIBLE_FORCE_COLOR: "True"
+
+# ===== WORKFLOW RULES =====
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+# ===== INCLUDES =====
+include:
+  - local: '.gitlab/ci/terraform.yml'
+  - local: '.gitlab/ci/ansible.yml'
+  - local: '.gitlab/ci/packer.yml'
+  - local: '.gitlab/ci/tests.yml'
+
+# ===== TEMPLATES DE BASE =====
+.terraform_base: &terraform_base
+  image:
+    name: hashicorp/terraform:1.6
+    entrypoint: [""]
+  before_script:
+    - cd ${TF_ROOT}
+    - |
+      cat > backend.tf <<EOF
+      terraform {
+        backend "http" {
+          address        = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}"
+          lock_address   = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}/lock"
+          unlock_address = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}/lock"
+          username       = "gitlab-ci-token"
+          password       = "${CI_JOB_TOKEN}"
+          lock_method    = "POST"
+          unlock_method  = "DELETE"
+        }
+      }
+      EOF
+    - terraform --version
+    - terraform init -reconfigure
+  cache:
+    key: terraform-${TF_ENV}
+    paths:
+      - ${TF_ROOT}/.terraform/
+      - ${TF_ROOT}/.terraform.lock.hcl
+
+.ansible_base: &ansible_base
+  image:
+    name: cytopia/ansible:latest
+    entrypoint: [""]
+  before_script:
+    - cd ${ANSIBLE_ROOT}
+    - ansible --version
+    - ansible-galaxy collection install openstack.cloud community.general
+  cache:
+    key: ansible-collections
+    paths:
+      - ~/.ansible/collections/
+
+# ===== STAGE: VALIDATE =====
+
+# Validation Terraform
+terraform:fmt:
+  stage: validate
+  <<: *terraform_base
+  variables:
+    TF_ENV: dev
+  script:
+    - terraform fmt -check -recursive -diff ${CI_PROJECT_DIR}/terraform
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  allow_failure: true
+
+terraform:validate:
+  stage: validate
+  <<: *terraform_base
+  parallel:
+    matrix:
+      - TF_ENV: [dev, staging, production]
+  script:
+    - terraform validate
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+terraform:tfsec:
+  stage: validate
+  image: aquasec/tfsec:latest
+  script:
+    - tfsec ${CI_PROJECT_DIR}/terraform --format json --out tfsec-report.json
+  artifacts:
+    reports:
+      sast: tfsec-report.json
+    expire_in: 30 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  allow_failure: true
+
+# Validation Ansible
+ansible:lint:
+  stage: validate
+  <<: *ansible_base
+  script:
+    - ansible-lint playbooks/ roles/ --force-color
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  allow_failure: true
+
+ansible:syntax:
+  stage: validate
+  <<: *ansible_base
+  script:
+    - ansible-playbook --syntax-check playbooks/*.yml
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+
+# ===== STAGE: BUILD IMAGES (Packer) =====
+
+packer:validate:
+  stage: validate
+  image:
+    name: hashicorp/packer:1.10
+    entrypoint: [""]
+  script:
+    - cd ${PACKER_ROOT}
+    - packer init templates/
+    - packer validate -var-file=variables/common.pkrvars.hcl templates/
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - packer/**/*
+
+packer:build:base:
+  stage: build-images
+  image:
+    name: hashicorp/packer:1.10
+    entrypoint: [""]
+  before_script:
+    - cd ${PACKER_ROOT}
+    - packer plugins install github.com/hashicorp/openstack
+    - packer plugins install github.com/hashicorp/ansible
+  script:
+    - |
+      packer build \
+        -var-file=variables/common.pkrvars.hcl \
+        -var "image_version=${CI_COMMIT_SHORT_SHA}" \
+        -var "openstack_password=${OS_PASSWORD}" \
+        -machine-readable \
+        templates/base-ubuntu.pkr.hcl | tee packer-build.log
+    - grep 'artifact,0,id' packer-build.log | cut -d',' -f6 > base-image-id.txt
+  artifacts:
+    paths:
+      - ${PACKER_ROOT}/base-image-id.txt
+      - ${PACKER_ROOT}/packer-build.log
+    expire_in: 30 days
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^image-.*/'
+      when: manual
+  environment:
+    name: image-builds
+  timeout: 30m
+
+# ===== STAGE: PLAN =====
+
+.terraform_plan: &terraform_plan
+  stage: plan
+  <<: *terraform_base
+  script:
+    - terraform plan -out=tfplan -input=false
+    - terraform show -json tfplan > tfplan.json
+    - terraform show -no-color tfplan > tfplan.txt
+  artifacts:
+    paths:
+      - ${TF_ROOT}/tfplan
+      - ${TF_ROOT}/tfplan.json
+      - ${TF_ROOT}/tfplan.txt
+    reports:
+      terraform: ${TF_ROOT}/tfplan.json
+    expire_in: 7 days
+
+terraform:plan:dev:
+  <<: *terraform_plan
+  variables:
+    TF_ENV: dev
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+terraform:plan:staging:
+  <<: *terraform_plan
+  variables:
+    TF_ENV: staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+terraform:plan:production:
+  <<: *terraform_plan
+  variables:
+    TF_ENV: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# ===== STAGE: DEPLOY INFRA =====
+
+.terraform_apply: &terraform_apply
+  stage: deploy-infra
+  <<: *terraform_base
+  script:
+    - terraform apply -auto-approve tfplan
+    - terraform output -json > outputs.json
+    - terraform output -raw ansible_inventory > ${ANSIBLE_ROOT}/inventory/terraform-${TF_ENV}.yml
+    - |
+      # Générer un résumé du déploiement
+      cat > deployment-summary.json <<EOF
+      {
+        "environment": "${TF_ENV}",
+        "timestamp": "$(date -Iseconds)",
+        "commit_sha": "${CI_COMMIT_SHORT_SHA}",
+        "pipeline_id": "${CI_PIPELINE_ID}",
+        "outputs": $(cat outputs.json)
+      }
+      EOF
+  artifacts:
+    paths:
+      - ${ANSIBLE_ROOT}/inventory/terraform-${TF_ENV}.yml
+      - ${TF_ROOT}/outputs.json
+      - ${TF_ROOT}/deployment-summary.json
+    expire_in: 30 days
+  resource_group: ${TF_ENV}
+
+terraform:apply:dev:
+  <<: *terraform_apply
+  variables:
+    TF_ENV: dev
+  dependencies:
+    - terraform:plan:dev
+  environment:
+    name: development
+    url: https://dev.example.com
+    on_stop: terraform:destroy:dev
+    auto_stop_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+
+terraform:apply:staging:
+  <<: *terraform_apply
+  variables:
+    TF_ENV: staging
+  dependencies:
+    - terraform:plan:staging
+  environment:
+    name: staging
+    url: https://staging.example.com
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+
+terraform:apply:production:
+  <<: *terraform_apply
+  variables:
+    TF_ENV: production
+  dependencies:
+    - terraform:plan:production
+  environment:
+    name: production
+    url: https://example.com
+    deployment_tier: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+      when: manual
+  needs:
+    - job: test:staging
+      optional: true
+
+# ===== STAGE: CONFIGURE =====
+
+.ansible_configure: &ansible_configure
+  stage: configure
+  <<: *ansible_base
+  script:
+    # Attendre que les instances soient prêtes
+    - echo "Waiting for instances to be ready..."
+    - sleep 60
+
+    # Vérifier la connectivité
+    - |
+      ansible -i inventory/terraform-${TF_ENV}.yml all -m ping || {
+        echo "Retrying in 30s..."
+        sleep 30
+        ansible -i inventory/terraform-${TF_ENV}.yml all -m ping
+      }
+
+    # Exécuter les playbooks
+    - |
+      ansible-playbook \
+        -i inventory/terraform-${TF_ENV}.yml \
+        playbooks/site.yml \
+        --extra-vars "environment=${TF_ENV}" \
+        --extra-vars "ci_pipeline_id=${CI_PIPELINE_ID}" \
+        --extra-vars "commit_sha=${CI_COMMIT_SHORT_SHA}" \
+        -v
+  artifacts:
+    when: always
+    paths:
+      - ${ANSIBLE_ROOT}/logs/
+    expire_in: 7 days
+
+ansible:configure:dev:
+  <<: *ansible_configure
+  variables:
+    TF_ENV: dev
+  dependencies:
+    - terraform:apply:dev
+  environment:
+    name: development
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+ansible:configure:staging:
+  <<: *ansible_configure
+  variables:
+    TF_ENV: staging
+  dependencies:
+    - terraform:apply:staging
+  environment:
+    name: staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+ansible:configure:production:
+  <<: *ansible_configure
+  variables:
+    TF_ENV: production
+  dependencies:
+    - terraform:apply:production
+  environment:
+    name: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# ===== STAGE: TEST =====
+
+.infrastructure_test: &infrastructure_test
+  stage: test
+  image: python:3.11
+  before_script:
+    - pip install pytest testinfra ansible paramiko requests
+  script:
+    - cd tests/infrastructure
+    - pytest --ansible-inventory=${ANSIBLE_ROOT}/inventory/terraform-${TF_ENV}.yml --verbose --junit-xml=test-results.xml
+  artifacts:
+    when: always
+    reports:
+      junit: tests/infrastructure/test-results.xml
+    expire_in: 30 days
+
+test:dev:
+  <<: *infrastructure_test
+  variables:
+    TF_ENV: dev
+  dependencies:
+    - ansible:configure:dev
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+test:staging:
+  <<: *infrastructure_test
+  variables:
+    TF_ENV: staging
+  dependencies:
+    - ansible:configure:staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+test:production:
+  <<: *infrastructure_test
+  variables:
+    TF_ENV: production
+  dependencies:
+    - ansible:configure:production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# Smoke tests
+smoke:test:
+  stage: test
+  image: curlimages/curl:latest
+  script:
+    - |
+      # Récupérer les URLs depuis les outputs Terraform
+      cd ${TF_ROOT}
+      WEB_URLS=$(cat outputs.json | jq -r '.web_urls.value[]')
+
+      for url in $WEB_URLS; do
+        echo "Testing $url..."
+        curl -f -s -o /dev/null -w "%{http_code}" "$url" || exit 1
+        echo "OK"
+      done
+  dependencies:
+    - terraform:apply:dev
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# ===== STAGE: PROMOTE =====
+
+promote:production:
+  stage: promote
+  image: alpine:latest
+  script:
+    - |
+      echo "Promoting to production..."
+      echo "Pipeline ${CI_PIPELINE_ID} approved for production deployment"
+      echo "Commit: ${CI_COMMIT_SHA}"
+      echo "Tag: ${CI_COMMIT_TAG}"
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+      when: manual
+  environment:
+    name: production
+    action: prepare
+
+# ===== STAGE: CLEANUP =====
+
+terraform:destroy:dev:
+  stage: cleanup
+  <<: *terraform_base
+  variables:
+    TF_ENV: dev
+    GIT_STRATEGY: none
+  script:
+    - terraform destroy -auto-approve
+  environment:
+    name: development
+    action: stop
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+  allow_failure: true
+
+cleanup:old-artifacts:
+  stage: cleanup
+  image: alpine:latest
+  script:
+    - echo "Cleaning up old artifacts..."
+    - find ${CI_PROJECT_DIR} -name "*.tfplan" -mtime +7 -delete
+    - find ${CI_PROJECT_DIR} -name "*.log" -mtime +30 -delete
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+  allow_failure: true
+```
+
+> **PRA** : Cette pipeline GitLab CI complète orchestre l'ensemble du cycle de vie du provisioning OpenStack (validation, build d'images Packer, plan/apply Terraform, configuration Ansible, tests) avec gestion multi-environnement (dev/staging/prod), approbations manuelles, artifacts, et nettoyage automatique, permettant un GitOps complet et traçable.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

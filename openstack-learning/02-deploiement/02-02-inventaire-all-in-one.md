@@ -393,6 +393,312 @@ ansible_python_interpreter=/usr/bin/python3
 | Host not found | Unreachable | Vérifier nom d'hôte/IP |
 | Groupe manquant | Service non déployé | Vérifier que l'hôte est dans le bon groupe |
 
+## Ressources
+
+- [Ansible Inventory](https://docs.ansible.com/ansible/latest/inventory_guide/)
+- [Kolla-Ansible Inventory](https://docs.openstack.org/kolla-ansible/latest/user/multinode.html)
+- [Ansible Connection Plugins](https://docs.ansible.com/ansible/latest/plugins/connection.html)
+
+## Automatisation
+
+### Template Inventaire All-in-One Complet
+
+```bash
+#!/bin/bash
+# generate-inventory.sh
+set -euo pipefail
+
+# Variables
+INVENTORY_FILE="${INVENTORY_FILE:-/etc/kolla/all-in-one}"
+NETWORK_INTERFACE="${NETWORK_INTERFACE:-$(ip route | grep default | awk '{print $5}' | head -1)}"
+
+echo "=== Génération de l'inventaire All-in-One ==="
+echo "Interface détectée: $NETWORK_INTERFACE"
+
+# Créer l'inventaire
+cat > "$INVENTORY_FILE" << EOF
+# Kolla-Ansible All-in-One Inventory
+# Généré automatiquement le $(date)
+# Interface réseau: $NETWORK_INTERFACE
+
+# =============================================================================
+# GROUPES FONCTIONNELS
+# =============================================================================
+
+[control]
+localhost ansible_connection=local
+
+[network]
+localhost ansible_connection=local
+
+[compute]
+localhost ansible_connection=local
+
+[storage]
+localhost ansible_connection=local
+
+[monitoring]
+localhost ansible_connection=local
+
+[deployment]
+localhost ansible_connection=local
+
+# =============================================================================
+# GROUPES COMBINÉS - NE PAS MODIFIER
+# =============================================================================
+
+[baremetal:children]
+control
+network
+compute
+storage
+monitoring
+
+[chrony-server:children]
+control
+
+[chrony:children]
+baremetal
+
+[collectd:children]
+compute
+
+[grafana:children]
+monitoring
+
+[etcd:children]
+control
+
+[kafka:children]
+control
+
+[kibana:children]
+control
+
+[telegraf:children]
+compute
+control
+monitoring
+network
+storage
+
+[prometheus:children]
+monitoring
+
+[haproxy:children]
+network
+
+[mariadb:children]
+control
+
+[rabbitmq:children]
+control
+
+[outward-rabbitmq:children]
+control
+
+[qdrouterd:children]
+control
+
+[mongodb:children]
+control
+
+[keystone:children]
+control
+
+[glance:children]
+control
+
+[nova:children]
+control
+
+[neutron:children]
+network
+
+[openvswitch:children]
+network
+compute
+
+[opendaylight:children]
+network
+
+[cinder:children]
+control
+
+[cloudkitty:children]
+control
+
+[freezer:children]
+control
+
+[memcached:children]
+control
+
+[horizon:children]
+control
+
+[swift:children]
+control
+
+[barbican:children]
+control
+
+[heat:children]
+control
+
+[murano:children]
+control
+
+[ceph:children]
+control
+
+[ironic:children]
+control
+
+[influxdb:children]
+monitoring
+
+[magnum:children]
+control
+
+[sahara:children]
+control
+
+[manila:children]
+control
+
+[gnocchi:children]
+control
+
+[ceilometer:children]
+control
+
+[aodh:children]
+control
+
+[congress:children]
+control
+
+[panko:children]
+control
+
+[tacker:children]
+control
+
+[trove:children]
+control
+
+[watcher:children]
+control
+
+[senlin:children]
+control
+
+[searchlight:children]
+control
+
+[octavia:children]
+control
+
+[designate:children]
+control
+
+[placement:children]
+control
+
+[bifrost:children]
+deployment
+
+[zookeeper:children]
+control
+
+[zun:children]
+control
+
+[skydive:children]
+monitoring
+
+[redis:children]
+control
+
+[blazar:children]
+control
+
+[vitrage:children]
+control
+
+[cyborg:children]
+control
+
+[masakari:children]
+control
+
+[ovn:children]
+control
+
+# =============================================================================
+# VARIABLES GLOBALES
+# =============================================================================
+
+[all:vars]
+# Interface réseau principale
+network_interface=$NETWORK_INTERFACE
+
+# Désactiver vérification clés SSH (localhost)
+ansible_host_key_checking=false
+EOF
+
+echo ""
+echo "=== Inventaire généré: $INVENTORY_FILE ==="
+echo ""
+echo "Test de l'inventaire:"
+ansible -i "$INVENTORY_FILE" all -m ping
+
+echo ""
+echo "Groupes configurés:"
+ansible-inventory -i "$INVENTORY_FILE" --list | jq -r 'keys[]' | grep -v "_meta" | sort
+```
+
+> **PRA** : Ce script génère automatiquement un inventaire all-in-one complet avec détection de l'interface réseau.
+
+### Vérification de l'Inventaire
+
+```bash
+#!/bin/bash
+# verify-inventory.sh
+set -euo pipefail
+
+INVENTORY_FILE="${1:-/etc/kolla/all-in-one}"
+
+echo "=== Vérification de l'inventaire ==="
+
+# Test de connectivité
+echo -e "\n[1/4] Test de connectivité Ansible"
+if ansible -i "$INVENTORY_FILE" all -m ping &>/dev/null; then
+    echo "✅ Connectivité OK"
+else
+    echo "❌ Échec de connectivité"
+    exit 1
+fi
+
+# Lister les groupes
+echo -e "\n[2/4] Groupes configurés"
+ansible -i "$INVENTORY_FILE" --list-hosts all | head -10
+
+# Variables d'environnement
+echo -e "\n[3/4] Variables détectées"
+ansible -i "$INVENTORY_FILE" all -m debug -a "var=network_interface" | grep network_interface | tail -1
+
+# Hôtes par groupe
+echo -e "\n[4/4] Hôtes dans les groupes principaux"
+for group in control network compute storage; do
+    count=$(ansible -i "$INVENTORY_FILE" --list-hosts $group 2>/dev/null | grep -c "localhost" || echo 0)
+    echo "  $group: $count hôte(s)"
+done
+
+echo -e "\n✅ Vérification terminée"
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -402,12 +708,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Comprenez les groupes fonctionnels : control, network, compute, storage
 - [ ] Savez lister les hôtes d'un groupe avec `ansible-inventory`
 - [ ] Avez identifié votre interface réseau principale avec `ip link show`
-
-## Ressources
-
-- [Ansible Inventory](https://docs.ansible.com/ansible/latest/inventory_guide/)
-- [Kolla-Ansible Inventory](https://docs.openstack.org/kolla-ansible/latest/user/multinode.html)
-- [Ansible Connection Plugins](https://docs.ansible.com/ansible/latest/plugins/connection.html)
 
 ---
 

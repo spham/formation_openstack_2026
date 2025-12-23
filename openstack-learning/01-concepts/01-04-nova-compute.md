@@ -406,6 +406,68 @@ openstack server show my-instance -c fault
 - [Scheduler Filters](https://docs.openstack.org/nova/latest/admin/scheduling.html)
 - [Live Migration](https://docs.openstack.org/nova/latest/admin/live-migration.html)
 
+## Automatisation
+
+### Script de vérification Nova
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Nova (Compute)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier les services Nova
+echo ""
+echo "1. Services Nova:"
+openstack compute service list -f table
+
+# Compter les services actifs
+SERVICES_UP=$(openstack compute service list -f value -c State | grep -c "up" || echo "0")
+SERVICES_TOTAL=$(openstack compute service list -f value | wc -l)
+echo "✓ ${SERVICES_UP}/${SERVICES_TOTAL} services actifs"
+
+# Vérifier les hypervisors
+echo ""
+echo "2. Hyperviseurs disponibles:"
+openstack hypervisor list -f table
+HYPERVISOR_COUNT=$(openstack hypervisor list -f value | wc -l)
+echo "✓ ${HYPERVISOR_COUNT} hyperviseur(s)"
+
+# Statistiques des hyperviseurs
+if [ "$HYPERVISOR_COUNT" -gt 0 ]; then
+  echo ""
+  echo "3. Statistiques de capacité:"
+  openstack hypervisor stats show -f table
+fi
+
+# Vérifier les flavors
+echo ""
+echo "4. Flavors disponibles:"
+openstack flavor list -f table
+FLAVOR_COUNT=$(openstack flavor list -f value | wc -l)
+echo "✓ ${FLAVOR_COUNT} flavor(s) configuré(s)"
+
+# Vérifier les instances
+echo ""
+echo "5. Instances en cours d'exécution:"
+INSTANCE_COUNT=$(openstack server list --all-projects -f value | wc -l)
+echo "✓ ${INSTANCE_COUNT} instance(s) active(s)"
+
+if [ "$INSTANCE_COUNT" -gt 0 ]; then
+  openstack server list --all-projects -f table
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Nova: ${HYPERVISOR_COUNT} hyperviseur(s), ${FLAVOR_COUNT} flavor(s), ${INSTANCE_COUNT} instance(s)"
+```
+
+> **Note** : Ce script vérifie que tous les services Nova sont opérationnels, liste les hyperviseurs disponibles et affiche les statistiques de capacité.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

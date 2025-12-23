@@ -141,6 +141,44 @@ graph LR
 - [Hetzner Robot API](https://robot.your-server.de/doc/webservice/en.html)
 - [OpenStack Hardware Requirements](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html#host-machine-requirements)
 
+## Automatisation
+
+### Script d'interrogation API Hetzner Robot
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Variables d'environnement requises
+: "${HETZNER_USER:?Variable HETZNER_USER non définie}"
+: "${HETZNER_PASS:?Variable HETZNER_PASS non définie}"
+
+ROBOT_API="https://robot-ws.your-server.de"
+
+echo "=== Serveurs disponibles à la commande ==="
+curl -s -u "${HETZNER_USER}:${HETZNER_PASS}" \
+    "${ROBOT_API}/product" \
+    | jq -r '.[] | select(.name | contains("AX")) | "\(.name): \(.price.monthly.net)€/mois - RAM: \(.ram) - CPU: \(.cpu)"'
+
+echo ""
+echo "=== Serveurs actuellement loués ==="
+curl -s -u "${HETZNER_USER}:${HETZNER_PASS}" \
+    "${ROBOT_API}/server" \
+    | jq -r '.[] | "IP: \(.server_ip) - \(.product) - Statut: \(.status) - Datacenter: \(.dc)"'
+
+echo ""
+echo "=== Détails d'un serveur spécifique ==="
+if [ -n "${SERVER_IP:-}" ]; then
+    curl -s -u "${HETZNER_USER}:${HETZNER_PASS}" \
+        "${ROBOT_API}/server/${SERVER_IP}" \
+        | jq '.'
+else
+    echo "Définir SERVER_IP pour voir les détails d'un serveur"
+fi
+```
+
+> **PRA** : Ce script peut être exécuté pour lister les serveurs disponibles chez Hetzner et vérifier les serveurs actuellement loués. Utile pour automatiser le choix et le provisioning de serveurs.
+
 ## Checkpoint
 
 - [ ] Je sais choisir le serveur Hetzner adapté à mon besoin (AX41/AX52/AX102)

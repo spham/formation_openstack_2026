@@ -486,6 +486,141 @@ ansible -i inventory/openstack.yml role_webserver --list-hosts
 - [Ansible Dynamic Inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_dynamic_inventory.html)
 - [Constructed Inventory](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/constructed_inventory.html)
 
+## Automatisation
+
+### Configuration Inventaire Dynamique Complète
+
+```yaml
+# inventory/openstack-production.yml
+---
+plugin: openstack.cloud.openstack
+
+# Multi-cloud configuration
+clouds:
+  - production
+  - staging
+  - development
+
+# Préférer les floating IPs
+private: false
+expand_hostvars: true
+
+# Cache pour performance
+cache: true
+cache_plugin: jsonfile
+cache_connection: /tmp/ansible_openstack_cache
+cache_timeout: 300
+
+# Hostname resolution
+hostnames:
+  - name
+  - private_v4
+  - public_v4
+
+# Variables d'accès composées
+compose:
+  ansible_host: public_v4 | default(private_v4, true)
+  ansible_user: metadata.ssh_user | default('ubuntu', true)
+  ansible_ssh_private_key_file: "'~/.ssh/' + metadata.ssh_key | default('id_rsa')"
+  ansible_python_interpreter: /usr/bin/python3
+
+  # Variables métier depuis metadata
+  app_role: metadata.role | default('worker')
+  app_environment: metadata.environment | default('dev')
+  app_tier: metadata.tier | default('backend')
+  app_project: metadata.project | default('unknown')
+
+# Groupes basés sur metadata
+keyed_groups:
+  # Par rôle
+  - key: metadata.role
+    prefix: role
+    separator: "_"
+    default_value: unassigned
+
+  # Par environnement
+  - key: metadata.environment
+    prefix: env
+    separator: "_"
+    default_value: dev
+
+  # Par tier applicatif
+  - key: metadata.tier
+    prefix: tier
+    separator: "_"
+    default_value: backend
+
+  # Par projet
+  - key: metadata.project
+    prefix: project
+    separator: "_"
+
+  # Par cloud
+  - key: cloud
+    prefix: cloud
+    separator: "_"
+
+  # Par flavor (sizing)
+  - key: flavor.name
+    prefix: flavor
+    separator: "_"
+
+  # Par image
+  - key: image.name | default('unknown')
+    prefix: image
+    separator: "_"
+
+  # Par zone de disponibilité
+  - key: location.zone | default('nova')
+    prefix: az
+    separator: "_"
+
+# Groupes conditionnels
+groups:
+  # Toutes les instances OpenStack
+  openstack: true
+
+  # Par connectivité
+  public: public_v4 is defined and public_v4 != ""
+  private_only: public_v4 is not defined or public_v4 == ""
+
+  # Par fonction
+  loadbalancers: metadata.role == 'loadbalancer'
+  webservers: metadata.role == 'webserver'
+  appservers: metadata.role == 'appserver'
+  databases: metadata.role == 'database'
+  caches: metadata.role == 'cache'
+
+  # Par sizing
+  small_instances: flavor.vcpus <= 2
+  medium_instances: flavor.vcpus > 2 and flavor.vcpus <= 4
+  large_instances: flavor.vcpus > 4
+
+  # Par environnement
+  production: metadata.environment == 'production'
+  staging: metadata.environment == 'staging'
+  development: metadata.environment == 'development'
+
+  # Managed by Terraform
+  terraform_managed: metadata.managed_by == 'terraform'
+
+  # GPU instances
+  gpu_instances: flavor.name is search('gpu')
+
+# Filtres
+filters:
+  # Uniquement les instances actives
+  vm_state: active
+
+# Exclure certains patterns
+exclude_host_filters:
+  - name.startswith('temp-')
+  - name.startswith('test-')
+  - name.endswith('-deprecated')
+```
+
+> **PRA** : Cette configuration d'inventaire dynamique permet de découvrir automatiquement toutes les instances OpenStack et de les organiser en groupes logiques par rôle, environnement, tier et projet, facilitant l'application de playbooks ciblés.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

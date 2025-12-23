@@ -352,6 +352,156 @@ kolla-ansible -i /etc/kolla/all-in-one bootstrap-servers \
 | Disk space | ☐ | `df -h /var` |
 | Memory | ☐ | `free -h` |
 
+## Ressources
+
+- [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
+- [Docker Installation](https://docs.docker.com/engine/install/ubuntu/)
+- [Ansible Become](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_privilege_escalation.html)
+
+## Automatisation
+
+### Commande Bootstrap Automatisée
+
+```bash
+#!/bin/bash
+# run-bootstrap.sh
+set -euo pipefail
+
+# Variables
+KOLLA_VENV="${KOLLA_VENV:-/opt/kolla-venv}"
+INVENTORY="${INVENTORY:-/etc/kolla/all-in-one}"
+VERBOSE="${VERBOSE:-}"
+
+echo "=== Bootstrap des Serveurs Kolla-Ansible ==="
+
+# Activer l'environnement
+if [ ! -d "$KOLLA_VENV" ]; then
+    echo "❌ Environnement virtuel non trouvé: $KOLLA_VENV"
+    exit 1
+fi
+
+source "$KOLLA_VENV/bin/activate"
+
+# Vérifier l'inventaire
+if [ ! -f "$INVENTORY" ]; then
+    echo "❌ Inventaire non trouvé: $INVENTORY"
+    exit 1
+fi
+
+# Test de connectivité
+echo -e "\n[1/3] Test de connectivité Ansible"
+if ! ansible -i "$INVENTORY" all -m ping &>/dev/null; then
+    echo "❌ Échec de connectivité Ansible"
+    exit 1
+fi
+echo "✅ Connectivité OK"
+
+# Lancer le bootstrap
+echo -e "\n[2/3] Exécution du bootstrap"
+kolla-ansible -i "$INVENTORY" bootstrap-servers $VERBOSE
+
+# Vérification post-bootstrap
+echo -e "\n[3/3] Vérification post-bootstrap"
+
+# Docker
+if systemctl is-active --quiet docker; then
+    echo "✅ Docker actif"
+    docker --version
+else
+    echo "❌ Docker non actif"
+    exit 1
+fi
+
+# sysctl
+IP_FWD=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 0)
+if [ "$IP_FWD" == "1" ]; then
+    echo "✅ IP forwarding activé"
+else
+    echo "❌ IP forwarding désactivé"
+    exit 1
+fi
+
+# Répertoires
+for dir in /etc/kolla /var/log/kolla; do
+    if [ -d "$dir" ]; then
+        echo "✅ Répertoire $dir existe"
+    else
+        echo "❌ Répertoire $dir manquant"
+        exit 1
+    fi
+done
+
+echo -e "\n✅ Bootstrap terminé avec succès"
+echo ""
+echo "Prochaine étape: kolla-ansible -i $INVENTORY prechecks"
+```
+
+> **PRA** : Ce script exécute le bootstrap avec vérifications pré et post-exécution.
+
+### Script de Vérification Post-Bootstrap
+
+```bash
+#!/bin/bash
+# verify-bootstrap.sh
+set -euo pipefail
+
+echo "=== Vérification Bootstrap Kolla ==="
+
+PASS=0
+FAIL=0
+
+check() {
+    if eval "$2" &>/dev/null; then
+        echo "✅ $1"
+        ((PASS++))
+    else
+        echo "❌ $1"
+        ((FAIL++))
+    fi
+}
+
+# Docker
+echo -e "\n[Docker]"
+check "Docker installé" "command -v docker"
+check "Docker actif" "systemctl is-active docker"
+check "Docker version >= 20" "[ \$(docker version --format '{{.Server.Version}}' | cut -d. -f1) -ge 20 ]"
+
+# Sysctl
+echo -e "\n[Sysctl]"
+check "IP forwarding activé" "[ \$(sysctl -n net.ipv4.ip_forward) -eq 1 ]"
+check "Bridge netfilter" "[ \$(sysctl -n net.bridge.bridge-nf-call-iptables 2>/dev/null || echo 0) -eq 1 ]"
+
+# Répertoires
+echo -e "\n[Répertoires]"
+check "/etc/kolla existe" "[ -d /etc/kolla ]"
+check "/var/log/kolla existe" "[ -d /var/log/kolla ]"
+check "/etc/kolla/config existe" "[ -d /etc/kolla/config ]"
+
+# Fichiers de config
+echo -e "\n[Configuration]"
+check "globals.yml existe" "[ -f /etc/kolla/globals.yml ]"
+check "passwords.yml existe" "[ -f /etc/kolla/passwords.yml ]"
+check "Inventaire existe" "[ -f /etc/kolla/all-in-one ]"
+
+# Ressources système
+echo -e "\n[Ressources]"
+check "RAM >= 16GB" "[ \$(free -g | awk '/^Mem:/{print \$2}') -ge 16 ]"
+check "Espace disque /var >= 50GB" "[ \$(df -BG /var | awk 'NR==2{print \$4}' | tr -d G) -ge 50 ]"
+
+# Résumé
+echo -e "\n=== Résumé ==="
+echo "Réussis: $PASS"
+echo "Échoués: $FAIL"
+
+if [ $FAIL -eq 0 ]; then
+    echo -e "\n✅ Système prêt pour le déploiement"
+    exit 0
+else
+    echo -e "\n⚠️  Vérifiez les éléments échoués"
+    exit 1
+fi
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -361,12 +511,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Le paramètre sysctl `net.ipv4.ip_forward` est à 1
 - [ ] Les répertoires `/etc/kolla` et `/var/log/kolla` existent
 - [ ] Savez où consulter les logs en cas d'erreur (`kolla-ansible -vvv`)
-
-## Ressources
-
-- [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
-- [Docker Installation](https://docs.docker.com/engine/install/ubuntu/)
-- [Ansible Become](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_privilege_escalation.html)
 
 ---
 

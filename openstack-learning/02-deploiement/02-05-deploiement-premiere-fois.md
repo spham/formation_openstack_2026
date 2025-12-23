@@ -394,6 +394,141 @@ echo "Password: ${ADMIN_PASS}"
 | Keystone 503 | Service pas ready | Attendre, vérifier logs |
 | Horizon 500 | Memcached/Keystone issue | Vérifier chaîne de dépendances |
 
+## Ressources
+
+- [Kolla-Ansible Deployment Guide](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
+- [Troubleshooting Guide](https://docs.openstack.org/kolla-ansible/latest/user/troubleshooting.html)
+- [OpenStack Operations Guide](https://docs.openstack.org/operations-guide/)
+
+## Automatisation
+
+### Script de Déploiement Complet
+
+```bash
+#!/bin/bash
+# deploy-openstack.sh
+set -euo pipefail
+
+# Variables
+KOLLA_VENV="${KOLLA_VENV:-/opt/kolla-venv}"
+INVENTORY="${INVENTORY:-/etc/kolla/all-in-one}"
+SKIP_PRECHECKS="${SKIP_PRECHECKS:-no}"
+LOG_DIR="/var/log/kolla-deploy"
+
+mkdir -p "$LOG_DIR"
+DEPLOY_LOG="$LOG_DIR/deploy-$(date +%Y%m%d_%H%M%S).log"
+
+echo "=== Déploiement OpenStack avec Kolla-Ansible ===" | tee -a "$DEPLOY_LOG"
+echo "Début: $(date)" | tee -a "$DEPLOY_LOG"
+
+# Activer l'environnement
+source "$KOLLA_VENV/bin/activate"
+
+# Fonction de logging
+log() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" | tee -a "$DEPLOY_LOG"
+}
+
+# Étape 1: Prechecks
+if [ "$SKIP_PRECHECKS" != "yes" ]; then
+    log "[1/3] Exécution des prechecks..."
+    if kolla-ansible -i "$INVENTORY" prechecks 2>&1 | tee -a "$DEPLOY_LOG"; then
+        log "✅ Prechecks réussis"
+    else
+        log "❌ Prechecks échoués"
+        exit 1
+    fi
+else
+    log "[1/3] Prechecks ignorés (SKIP_PRECHECKS=yes)"
+fi
+
+# Étape 2: Deploy
+log "[2/3] Déploiement OpenStack..."
+log "Cette étape peut prendre 30-60 minutes..."
+
+START_TIME=$(date +%s)
+
+if kolla-ansible -i "$INVENTORY" deploy 2>&1 | tee -a "$DEPLOY_LOG"; then
+    END_TIME=$(date +%s)
+    DURATION=$((END_TIME - START_TIME))
+    log "✅ Déploiement réussi en $((DURATION/60)) minutes"
+else
+    log "❌ Déploiement échoué"
+    log "Vérifiez les logs: $DEPLOY_LOG"
+    exit 1
+fi
+
+# Étape 3: Post-deploy
+log "[3/3] Génération des credentials..."
+if kolla-ansible -i "$INVENTORY" post-deploy 2>&1 | tee -a "$DEPLOY_LOG"; then
+    log "✅ Post-deploy réussi"
+else
+    log "⚠️  Post-deploy échoué (peut être ignoré si déjà fait)"
+fi
+
+# Vérification finale
+log ""
+log "=== Vérification du déploiement ==="
+
+# Conteneurs
+CONTAINERS=$(docker ps -q --filter "label=kolla_service" | wc -l)
+log "Conteneurs actifs: $CONTAINERS"
+
+# Credentials
+if [ -f /etc/kolla/admin-openrc.sh ]; then
+    log "✅ Fichier admin-openrc.sh généré"
+
+    source /etc/kolla/admin-openrc.sh
+
+    # Test token
+    if openstack token issue &>/dev/null; then
+        log "✅ Authentification fonctionnelle"
+
+        # Services
+        SERVICES=$(openstack service list -f value | wc -l)
+        log "Services enregistrés: $SERVICES"
+    else
+        log "⚠️  Échec d'authentification (vérifier Keystone)"
+    fi
+else
+    log "⚠️  Fichier admin-openrc.sh non trouvé"
+fi
+
+log ""
+log "=== Déploiement terminé ==="
+log "Fin: $(date)"
+log "Logs: $DEPLOY_LOG"
+echo ""
+echo "Prochaine étape:"
+echo "  source /etc/kolla/admin-openrc.sh"
+echo "  openstack service list"
+```
+
+> **PRA** : Ce script exécute le cycle complet prechecks + deploy + post-deploy avec logging.
+
+### Monitoring du Déploiement
+
+```bash
+#!/bin/bash
+# monitor-deploy.sh
+# À lancer dans un terminal séparé pendant le déploiement
+
+watch -n 5 '
+echo "=== Déploiement OpenStack - Monitoring ==="
+echo ""
+echo "[Conteneurs Kolla]"
+docker ps --filter "label=kolla_service" --format "{{.Names}}: {{.Status}}" | tail -10
+echo ""
+echo "[Ressources système]"
+echo "CPU: $(top -bn1 | grep "Cpu(s)" | awk "{print \$2}" | cut -d% -f1)%"
+echo "RAM: $(free -h | awk "/^Mem:/{print \$3 \"/\" \$2}")"
+echo "Disque /var: $(df -h /var | awk "NR==2{print \$3 \"/\" \$2 \" (\" \$5 \")\"}")"
+echo ""
+echo "[Dernières lignes du log]"
+tail -5 /var/log/kolla-deploy/*.log 2>/dev/null || echo "Aucun log trouvé"
+'
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -403,12 +538,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Avez exécuté `kolla-ansible post-deploy` et obtenu les fichiers credentials
 - [ ] Pouvez émettre un token avec `openstack token issue`
 - [ ] Tous les endpoints sont listés dans le catalogue (`openstack endpoint list`)
-
-## Ressources
-
-- [Kolla-Ansible Deployment Guide](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
-- [Troubleshooting Guide](https://docs.openstack.org/kolla-ansible/latest/user/troubleshooting.html)
-- [OpenStack Operations Guide](https://docs.openstack.org/operations-guide/)
 
 ---
 

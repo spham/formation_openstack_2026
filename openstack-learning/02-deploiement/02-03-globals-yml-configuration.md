@@ -403,6 +403,232 @@ EOF
 | YAML invalide | Parse error | Valider syntaxe YAML |
 | Service désactivé | Endpoint missing | Vérifier enable_* |
 
+## Ressources
+
+- [Kolla-Ansible globals.yml Reference](https://docs.openstack.org/kolla-ansible/latest/reference/)
+- [Service Configuration](https://docs.openstack.org/kolla-ansible/latest/reference/deployment-and-evaluation-guide.html)
+- [Network Configuration](https://docs.openstack.org/kolla-ansible/latest/admin/production-architecture-guide.html)
+
+## Automatisation
+
+### Template globals.yml avec Variables
+
+```bash
+#!/bin/bash
+# generate-globals.sh
+set -euo pipefail
+
+# Variables à personnaliser
+NETWORK_INTERFACE="${NETWORK_INTERFACE:-$(ip route | grep default | awk '{print $5}' | head -1)}"
+INTERNAL_VIP="${INTERNAL_VIP:-$(ip -4 addr show $NETWORK_INTERFACE | grep inet | awk '{print $2}' | cut -d/ -f1 | head -1)}"
+OPENSTACK_RELEASE="${OPENSTACK_RELEASE:-2024.1}"
+ENABLE_CINDER="${ENABLE_CINDER:-yes}"
+ENABLE_HEAT="${ENABLE_HEAT:-no}"
+
+GLOBALS_FILE="${GLOBALS_FILE:-/etc/kolla/globals.yml}"
+
+echo "=== Génération de globals.yml ==="
+echo "Interface réseau: $NETWORK_INTERFACE"
+echo "VIP interne: $INTERNAL_VIP"
+echo "Version OpenStack: $OPENSTACK_RELEASE"
+
+# Backup si existe
+if [ -f "$GLOBALS_FILE" ]; then
+    cp "$GLOBALS_FILE" "${GLOBALS_FILE}.backup.$(date +%Y%m%d_%H%M%S)"
+fi
+
+cat > "$GLOBALS_FILE" << EOF
+---
+# Kolla-Ansible globals.yml
+# Généré automatiquement le $(date)
+
+#######################
+# Kolla options
+#######################
+kolla_base_distro: "ubuntu"
+kolla_install_type: "source"
+openstack_release: "$OPENSTACK_RELEASE"
+node_custom_config: "/etc/kolla/config"
+
+#######################
+# Networking options
+#######################
+network_interface: "$NETWORK_INTERFACE"
+neutron_external_interface: "$NETWORK_INTERFACE"
+kolla_internal_vip_address: "$INTERNAL_VIP"
+kolla_external_fqdn: "{{ kolla_internal_vip_address }}"
+kolla_enable_tls_external: "no"
+kolla_enable_tls_internal: "no"
+
+#######################
+# Docker options
+#######################
+docker_registry: "quay.io"
+docker_namespace: "openstack.kolla"
+docker_pull_policy: "missing"
+
+#######################
+# OpenStack options
+#######################
+openstack_region_name: "RegionOne"
+openstack_logging_debug: "False"
+
+#######################
+# Services Core
+#######################
+enable_keystone: "yes"
+enable_glance: "yes"
+enable_nova: "yes"
+enable_neutron: "yes"
+enable_placement: "yes"
+enable_horizon: "yes"
+
+#######################
+# Services additionnels
+#######################
+enable_cinder: "$ENABLE_CINDER"
+enable_cinder_backend_lvm: "$ENABLE_CINDER"
+enable_heat: "$ENABLE_HEAT"
+enable_octavia: "no"
+enable_manila: "no"
+enable_barbican: "no"
+enable_designate: "no"
+
+#######################
+# Neutron configuration
+#######################
+neutron_plugin_agent: "openvswitch"
+neutron_tenant_network_types: "vxlan"
+neutron_external_network_type: "flat"
+
+#######################
+# Nova configuration
+#######################
+nova_compute_virt_type: "kvm"
+nova_console: "novnc"
+
+#######################
+# Cinder configuration
+#######################
+cinder_volume_group: "cinder-volumes"
+cinder_backend_ceph: "no"
+
+#######################
+# Glance configuration
+#######################
+glance_backend_file: "yes"
+glance_backend_ceph: "no"
+
+#######################
+# HAProxy configuration
+#######################
+enable_haproxy: "yes"
+enable_keepalived: "no"
+
+#######################
+# Monitoring
+#######################
+enable_central_logging: "no"
+enable_prometheus: "no"
+enable_grafana: "no"
+EOF
+
+echo ""
+echo "=== globals.yml généré: $GLOBALS_FILE ==="
+echo ""
+
+# Validation YAML
+if python3 -c "import yaml; yaml.safe_load(open('$GLOBALS_FILE'))" 2>/dev/null; then
+    echo "✅ Syntaxe YAML valide"
+else
+    echo "❌ Erreur de syntaxe YAML"
+    exit 1
+fi
+
+echo ""
+echo "Paramètres principaux:"
+echo "  - network_interface: $NETWORK_INTERFACE"
+echo "  - kolla_internal_vip_address: $INTERNAL_VIP"
+echo "  - openstack_release: $OPENSTACK_RELEASE"
+echo "  - enable_cinder: $ENABLE_CINDER"
+echo ""
+echo "IMPORTANT: Vérifiez et adaptez les valeurs si nécessaire"
+echo "Fichier: $GLOBALS_FILE"
+```
+
+> **PRA** : Ce script génère automatiquement un fichier globals.yml avec détection des paramètres réseau.
+
+### Validation de la Configuration
+
+```bash
+#!/bin/bash
+# validate-globals.sh
+set -euo pipefail
+
+GLOBALS_FILE="${1:-/etc/kolla/globals.yml}"
+
+echo "=== Validation de globals.yml ==="
+
+# Vérifier existence
+if [ ! -f "$GLOBALS_FILE" ]; then
+    echo "❌ Fichier non trouvé: $GLOBALS_FILE"
+    exit 1
+fi
+
+# Syntaxe YAML
+echo -e "\n[1/5] Syntaxe YAML"
+if python3 -c "import yaml; yaml.safe_load(open('$GLOBALS_FILE'))" 2>/dev/null; then
+    echo "✅ Syntaxe valide"
+else
+    echo "❌ Syntaxe invalide"
+    exit 1
+fi
+
+# Interface réseau existe
+echo -e "\n[2/5] Interface réseau"
+IFACE=$(grep "^network_interface:" "$GLOBALS_FILE" | awk '{print $2}' | tr -d '"')
+if ip link show "$IFACE" &>/dev/null; then
+    echo "✅ Interface $IFACE existe"
+else
+    echo "❌ Interface $IFACE introuvable"
+fi
+
+# VIP accessible
+echo -e "\n[3/5] VIP interne"
+VIP=$(grep "^kolla_internal_vip_address:" "$GLOBALS_FILE" | awk '{print $2}' | tr -d '"')
+if ping -c 1 -W 2 "$VIP" &>/dev/null; then
+    echo "✅ VIP $VIP accessible"
+else
+    echo "⚠️  VIP $VIP non pingable (peut être normal avant déploiement)"
+fi
+
+# Services requis
+echo -e "\n[4/5] Services core"
+REQUIRED_SERVICES=("keystone" "glance" "nova" "neutron" "placement")
+for svc in "${REQUIRED_SERVICES[@]}"; do
+    if grep -q "^enable_${svc}:.*yes" "$GLOBALS_FILE"; then
+        echo "  ✅ $svc: activé"
+    else
+        echo "  ❌ $svc: désactivé (requis!)"
+    fi
+done
+
+# Volume group Cinder
+echo -e "\n[5/5] Backend Cinder"
+if grep -q "^enable_cinder:.*yes" "$GLOBALS_FILE"; then
+    VG=$(grep "^cinder_volume_group:" "$GLOBALS_FILE" | awk '{print $2}' | tr -d '"')
+    if vgs "$VG" &>/dev/null; then
+        echo "✅ Volume group $VG existe"
+    else
+        echo "⚠️  Volume group $VG non trouvé (créez-le avant deploy)"
+    fi
+else
+    echo "ℹ️  Cinder désactivé"
+fi
+
+echo -e "\n✅ Validation terminée"
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -412,12 +638,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Avez défini `kolla_internal_vip_address` avec l'IP de votre serveur
 - [ ] Savez valider la syntaxe YAML de votre fichier globals.yml
 - [ ] Avez activé Cinder avec le backend LVM si vous prévoyez d'utiliser des volumes
-
-## Ressources
-
-- [Kolla-Ansible globals.yml Reference](https://docs.openstack.org/kolla-ansible/latest/reference/)
-- [Service Configuration](https://docs.openstack.org/kolla-ansible/latest/reference/deployment-and-evaluation-guide.html)
-- [Network Configuration](https://docs.openstack.org/kolla-ansible/latest/admin/production-architecture-guide.html)
 
 ---
 

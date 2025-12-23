@@ -528,6 +528,170 @@ sequenceDiagram
 - [Fluentd Documentation](https://docs.fluentd.org/)
 - [OpenStack Logging Guide](https://docs.openstack.org/operations-guide/ops-logging.html)
 
+## Automatisation
+
+### Stack Loki + Promtail avec Docker Compose
+
+```yaml
+# docker-compose-logging.yml
+
+version: '3.8'
+
+services:
+  loki:
+    image: grafana/loki:latest
+    container_name: loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./loki/loki-config.yaml:/etc/loki/loki-config.yaml
+      - loki_data:/loki
+    command: -config.file=/etc/loki/loki-config.yaml
+    restart: unless-stopped
+    networks:
+      - logging
+
+  promtail:
+    image: grafana/promtail:latest
+    container_name: promtail
+    volumes:
+      - ./promtail/promtail-config.yaml:/etc/promtail/promtail-config.yaml
+      - /var/log:/var/log:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    command: -config.file=/etc/promtail/promtail-config.yaml
+    restart: unless-stopped
+    networks:
+      - logging
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana-logging
+    ports:
+      - "3001:3000"
+    volumes:
+      - grafana_logging_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+    restart: unless-stopped
+    networks:
+      - logging
+    depends_on:
+      - loki
+
+volumes:
+  loki_data:
+  grafana_logging_data:
+
+networks:
+  logging:
+    driver: bridge
+```
+
+```bash
+#!/bin/bash
+# deploy-logging.sh - Déploiement automatisé de la stack logging
+
+set -euo pipefail
+
+LOGGING_DIR="/opt/logging"
+GRAFANA_PASSWORD=$(openssl rand -base64 16)
+
+# Créer la structure
+mkdir -p ${LOGGING_DIR}/{loki,promtail,grafana/provisioning/datasources}
+
+# Configuration Loki
+cat > ${LOGGING_DIR}/loki/loki-config.yaml << 'EOF'
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+
+common:
+  path_prefix: /loki
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  replication_factor: 1
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: 2024-01-01
+      store: boltdb-shipper
+      object_store: filesystem
+      schema: v11
+      index:
+        prefix: index_
+        period: 24h
+
+limits_config:
+  retention_period: 720h  # 30 jours
+EOF
+
+# Configuration Promtail
+cat > ${LOGGING_DIR}/promtail/promtail-config.yaml << 'EOF'
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: openstack
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          job: openstack
+          __path__: /var/log/kolla/*/*.log
+    pipeline_stages:
+      - multiline:
+          firstline: '^\d{4}-\d{2}-\d{2}'
+          max_wait_time: 3s
+      - regex:
+          expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}) (?P<pid>\d+) (?P<level>\w+) (?P<logger>\S+) \[(?P<request_id>[^\]]*)\] (?P<message>.*)'
+      - labels:
+          level:
+          logger:
+      - timestamp:
+          source: timestamp
+          format: '2006-01-02 15:04:05.000'
+EOF
+
+# Provisionner Grafana datasource
+cat > ${LOGGING_DIR}/grafana/provisioning/datasources/loki.yml << EOF
+apiVersion: 1
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+EOF
+
+# Déployer
+cd ${LOGGING_DIR}
+echo "GRAFANA_PASSWORD=${GRAFANA_PASSWORD}" > .env
+docker-compose -f docker-compose-logging.yml up -d
+
+echo "Logging stack déployée!"
+echo "Grafana: http://localhost:3001 (admin/${GRAFANA_PASSWORD})"
+echo "Loki: http://localhost:3100"
+```
+
+> **PRA** : Cette stack de logging centralisé permet de collecter rapidement tous les logs OpenStack en cas d'incident. Promtail collecte automatiquement les logs de Kolla-Ansible et les envoie à Loki pour l'analyse dans Grafana.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-03-backup-restoration]]

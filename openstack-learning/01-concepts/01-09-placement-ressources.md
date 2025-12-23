@@ -317,6 +317,81 @@ openstack flavor set \
 - [Standard Resource Classes](https://docs.openstack.org/os-resource-classes/latest/)
 - [Standard Traits](https://docs.openstack.org/os-traits/latest/)
 
+## Automatisation
+
+### Script de vérification Placement
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Placement (Resource Management)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier les resource providers
+echo ""
+echo "1. Resource Providers:"
+openstack resource provider list -f table
+
+PROVIDER_COUNT=$(openstack resource provider list -f value | wc -l)
+echo "✓ ${PROVIDER_COUNT} resource provider(s)"
+
+# Pour chaque provider, afficher l'inventaire
+if [ "$PROVIDER_COUNT" -gt 0 ]; then
+  echo ""
+  echo "2. Inventaire détaillé par provider:"
+
+  for provider_uuid in $(openstack resource provider list -f value -c uuid); do
+    provider_name=$(openstack resource provider show "$provider_uuid" -f value -c name)
+    echo ""
+    echo "  Provider: $provider_name ($provider_uuid)"
+
+    # Inventaire
+    echo "  Inventaire:"
+    openstack resource provider inventory list "$provider_uuid" -f table 2>/dev/null | sed 's/^/    /'
+
+    # Usages
+    echo "  Usage actuel:"
+    openstack resource provider usage show "$provider_uuid" -f table 2>/dev/null | sed 's/^/    /'
+
+    # Traits
+    TRAIT_COUNT=$(openstack resource provider trait list "$provider_uuid" -f value 2>/dev/null | wc -l)
+    echo "  Traits: $TRAIT_COUNT trait(s)"
+  done
+fi
+
+# Vérifier les allocations
+echo ""
+echo "3. Test de recherche de candidats pour allocation:"
+CANDIDATES=$(openstack allocation candidate list \
+  --resource VCPU=2 \
+  --resource MEMORY_MB=4096 \
+  -f value 2>/dev/null | wc -l)
+
+if [ "$CANDIDATES" -gt 0 ]; then
+  echo "✓ $CANDIDATES candidat(s) disponible(s) pour VCPU=2, MEMORY_MB=4096"
+else
+  echo "⚠ Aucun candidat trouvé (ressources insuffisantes ou mal configurées)"
+fi
+
+# Vérifier la cohérence avec nova-manage
+if command -v nova-manage &> /dev/null; then
+  echo ""
+  echo "4. Vérification de cohérence (nova-manage):"
+  docker exec -it nova_conductor nova-manage placement heal_allocations --dry-run 2>/dev/null || \
+    echo "  ⚠ Impossible d'exécuter nova-manage placement"
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Placement: ${PROVIDER_COUNT} provider(s), ${CANDIDATES} candidat(s) disponibles"
+```
+
+> **Note** : Ce script vérifie que les resource providers sont correctement enregistrés dans Placement, affiche leur inventaire et vérifie qu'il existe des candidats disponibles pour allouer des ressources.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

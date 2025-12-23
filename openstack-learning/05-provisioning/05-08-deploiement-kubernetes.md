@@ -642,6 +642,437 @@ graph TB
 - [Cinder CSI Driver](https://github.com/kubernetes/cloud-provider-openstack/blob/master/docs/cinder-csi-plugin/using-cinder-csi-plugin.md)
 - [Octavia Ingress Controller](https://github.com/kubernetes/cloud-provider-openstack/blob/master/docs/octavia-ingress-controller/using-octavia-ingress-controller.md)
 
+## Automatisation
+
+### Playbook Kubespray Complet pour OpenStack
+
+```yaml
+---
+# ansible/deploy-k8s-cluster.yml
+# Playbook complet pour déployer un cluster Kubernetes production sur OpenStack
+
+- name: Prepare Kubernetes infrastructure on OpenStack
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster_name: k8s-prod
+    openstack_cloud: mycloud
+    master_count: 3
+    worker_count: 5
+    network_cidr: 10.0.0.0/16
+
+  tasks:
+    # Provisionner l'infrastructure via Terraform
+    - name: Provision infrastructure with Terraform
+      terraform:
+        project_path: "{{ playbook_dir }}/../terraform/k8s-cluster"
+        state: present
+        variables:
+          cluster_name: "{{ cluster_name }}"
+          master_count: "{{ master_count }}"
+          worker_count: "{{ worker_count }}"
+      register: terraform_output
+
+    - name: Save Terraform outputs
+      copy:
+        content: "{{ terraform_output.outputs | to_nice_json }}"
+        dest: "/tmp/{{ cluster_name }}-terraform-outputs.json"
+
+- name: Generate Kubespray inventory from Terraform
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster_name: k8s-prod
+    kubespray_dir: "{{ playbook_dir }}/../../kubespray"
+
+  tasks:
+    - name: Read Terraform outputs
+      slurp:
+        src: "/tmp/{{ cluster_name }}-terraform-outputs.json"
+      register: tf_outputs_raw
+
+    - name: Parse Terraform outputs
+      set_fact:
+        tf_outputs: "{{ tf_outputs_raw.content | b64decode | from_json }}"
+
+    - name: Generate Kubespray hosts.yml
+      template:
+        src: templates/kubespray-hosts.yml.j2
+        dest: "{{ kubespray_dir }}/inventory/{{ cluster_name }}/hosts.yml"
+
+    - name: Generate Kubespray all.yml
+      template:
+        src: templates/kubespray-all.yml.j2
+        dest: "{{ kubespray_dir }}/inventory/{{ cluster_name }}/group_vars/all/all.yml"
+
+    - name: Generate OpenStack cloud config
+      template:
+        src: templates/kubespray-openstack.yml.j2
+        dest: "{{ kubespray_dir }}/inventory/{{ cluster_name }}/group_vars/all/openstack.yml"
+
+- name: Deploy Kubernetes with Kubespray
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster_name: k8s-prod
+    kubespray_dir: "{{ playbook_dir }}/../../kubespray"
+
+  tasks:
+    - name: Run Kubespray cluster deployment
+      shell: |
+        cd {{ kubespray_dir }}
+        ansible-playbook -i inventory/{{ cluster_name }}/hosts.yml \
+          --become --become-user=root \
+          cluster.yml
+      register: kubespray_output
+      changed_when: true
+
+    - name: Display Kubespray output
+      debug:
+        var: kubespray_output.stdout_lines
+
+- name: Post-deployment configuration
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cluster_name: k8s-prod
+    bastion_ip: "{{ hostvars['localhost'].tf_outputs.bastion_floating_ip.value }}"
+
+  tasks:
+    - name: Retrieve kubeconfig from bastion
+      shell: |
+        ssh -o StrictHostKeyChecking=no ubuntu@{{ bastion_ip }} \
+          "sudo cat /etc/kubernetes/admin.conf" > ~/.kube/config-{{ cluster_name }}
+        chmod 600 ~/.kube/config-{{ cluster_name }}
+      changed_when: true
+
+    - name: Verify cluster access
+      k8s_info:
+        kind: Node
+        kubeconfig: "~/.kube/config-{{ cluster_name }}"
+      register: nodes
+
+    - name: Display cluster nodes
+      debug:
+        msg: |
+          Kubernetes cluster {{ cluster_name }} deployed successfully!
+          Nodes: {{ nodes.resources | map(attribute='metadata.name') | list | join(', ') }}
+
+    - name: Create Storage Classes
+      k8s:
+        state: present
+        kubeconfig: "~/.kube/config-{{ cluster_name }}"
+        definition:
+          apiVersion: storage.k8s.io/v1
+          kind: StorageClass
+          metadata:
+            name: "{{ item.name }}"
+            annotations:
+              storageclass.kubernetes.io/is-default-class: "{{ item.is_default }}"
+          provisioner: cinder.csi.openstack.org
+          parameters:
+            type: "{{ item.volume_type }}"
+          reclaimPolicy: Delete
+          allowVolumeExpansion: true
+          volumeBindingMode: WaitForFirstConsumer
+      loop:
+        - { name: "cinder-standard", volume_type: "standard", is_default: "true" }
+        - { name: "cinder-ssd", volume_type: "ssd", is_default: "false" }
+
+    - name: Deploy sample application with LoadBalancer
+      k8s:
+        state: present
+        kubeconfig: "~/.kube/config-{{ cluster_name }}"
+        definition:
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: demo
+      register: demo_ns
+
+    - name: Deploy Nginx demo
+      k8s:
+        state: present
+        kubeconfig: "~/.kube/config-{{ cluster_name }}"
+        definition: "{{ item }}"
+      loop:
+        - apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: nginx-demo
+            namespace: demo
+          spec:
+            replicas: 3
+            selector:
+              matchLabels:
+                app: nginx
+            template:
+              metadata:
+                labels:
+                  app: nginx
+              spec:
+                containers:
+                  - name: nginx
+                    image: nginx:alpine
+                    ports:
+                      - containerPort: 80
+
+        - apiVersion: v1
+          kind: Service
+          metadata:
+            name: nginx-demo
+            namespace: demo
+            annotations:
+              loadbalancer.openstack.org/floating-network-id: "{{ tf_outputs.external_network_id.value }}"
+          spec:
+            type: LoadBalancer
+            ports:
+              - port: 80
+                targetPort: 80
+            selector:
+              app: nginx
+
+    - name: Wait for LoadBalancer IP
+      k8s_info:
+        kind: Service
+        name: nginx-demo
+        namespace: demo
+        kubeconfig: "~/.kube/config-{{ cluster_name }}"
+      register: nginx_svc
+      until: nginx_svc.resources[0].status.loadBalancer.ingress is defined
+      retries: 30
+      delay: 10
+
+    - name: Display LoadBalancer IP
+      debug:
+        msg: |
+          Nginx demo deployed successfully!
+          LoadBalancer IP: {{ nginx_svc.resources[0].status.loadBalancer.ingress[0].ip }}
+          Access: http://{{ nginx_svc.resources[0].status.loadBalancer.ingress[0].ip }}
+
+    - name: Generate cluster summary
+      copy:
+        content: |
+          ============================================
+          Kubernetes Cluster: {{ cluster_name }}
+          ============================================
+
+          Deployment Date: {{ ansible_date_time.iso8601 }}
+
+          Infrastructure:
+          - Masters: {{ master_count }}
+          - Workers: {{ worker_count }}
+          - Network: {{ network_cidr }}
+
+          Access:
+          - Bastion IP: {{ bastion_ip }}
+          - Kubeconfig: ~/.kube/config-{{ cluster_name }}
+
+          Nodes:
+          {{ nodes.resources | map(attribute='metadata.name') | list | join('\n') }}
+
+          Demo Application:
+          - Namespace: demo
+          - Service: nginx-demo
+          - LoadBalancer: {{ nginx_svc.resources[0].status.loadBalancer.ingress[0].ip }}
+
+          Storage Classes:
+          - cinder-standard (default)
+          - cinder-ssd
+
+          Next Steps:
+          1. Configure kubectl: export KUBECONFIG=~/.kube/config-{{ cluster_name }}
+          2. Verify cluster: kubectl get nodes
+          3. Access demo: http://{{ nginx_svc.resources[0].status.loadBalancer.ingress[0].ip }}
+
+        dest: "/tmp/{{ cluster_name }}-summary.txt"
+
+    - name: Display summary
+      slurp:
+        src: "/tmp/{{ cluster_name }}-summary.txt"
+      register: summary
+
+    - debug:
+        msg: "{{ summary.content | b64decode }}"
+```
+
+### Terraform Module pour Kubernetes
+
+```hcl
+# terraform/modules/k8s-cluster-openstack/main.tf
+
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.52"
+    }
+  }
+}
+
+variable "cluster_name" {
+  type = string
+}
+
+variable "master_count" {
+  type    = number
+  default = 3
+}
+
+variable "worker_count" {
+  type    = number
+  default = 5
+}
+
+variable "master_flavor" {
+  type    = string
+  default = "m1.medium"
+}
+
+variable "worker_flavor" {
+  type    = string
+  default = "m1.large"
+}
+
+# Network
+resource "openstack_networking_network_v2" "k8s" {
+  name           = "${var.cluster_name}-network"
+  admin_state_up = true
+}
+
+resource "openstack_networking_subnet_v2" "k8s" {
+  name            = "${var.cluster_name}-subnet"
+  network_id      = openstack_networking_network_v2.k8s.id
+  cidr            = "10.0.0.0/16"
+  dns_nameservers = ["8.8.8.8", "1.1.1.1"]
+}
+
+resource "openstack_networking_router_v2" "k8s" {
+  name                = "${var.cluster_name}-router"
+  external_network_id = data.openstack_networking_network_v2.external.id
+}
+
+resource "openstack_networking_router_interface_v2" "k8s" {
+  router_id = openstack_networking_router_v2.k8s.id
+  subnet_id = openstack_networking_subnet_v2.k8s.id
+}
+
+# Security Groups (complete K8s ports)
+resource "openstack_networking_secgroup_v2" "k8s" {
+  name        = "${var.cluster_name}-sg"
+  description = "Kubernetes cluster security group"
+}
+
+# SSH, API, Kubelet, NodePort, Calico, etcd, etc.
+locals {
+  security_rules = [
+    { port_min = 22, port_max = 22, protocol = "tcp", cidr = "0.0.0.0/0" },      # SSH
+    { port_min = 6443, port_max = 6443, protocol = "tcp", cidr = "0.0.0.0/0" },  # K8s API
+    { port_min = 2379, port_max = 2380, protocol = "tcp", cidr = "10.0.0.0/16" }, # etcd
+    { port_min = 10250, port_max = 10250, protocol = "tcp", cidr = "10.0.0.0/16" }, # Kubelet
+    { port_min = 30000, port_max = 32767, protocol = "tcp", cidr = "0.0.0.0/0" }, # NodePort
+    { port_min = 179, port_max = 179, protocol = "tcp", cidr = "10.0.0.0/16" },  # Calico BGP
+    { port_min = 4789, port_max = 4789, protocol = "udp", cidr = "10.0.0.0/16" }, # VXLAN
+  ]
+}
+
+resource "openstack_networking_secgroup_rule_v2" "k8s" {
+  count             = length(local.security_rules)
+  direction         = "ingress"
+  ethertype         = "IPv4"
+  protocol          = local.security_rules[count.index].protocol
+  port_range_min    = local.security_rules[count.index].port_min
+  port_range_max    = local.security_rules[count.index].port_max
+  remote_ip_prefix  = local.security_rules[count.index].cidr
+  security_group_id = openstack_networking_secgroup_v2.k8s.id
+}
+
+# Masters
+resource "openstack_compute_instance_v2" "masters" {
+  count           = var.master_count
+  name            = "${var.cluster_name}-master-${count.index + 1}"
+  image_name      = "ubuntu-22.04"
+  flavor_name     = var.master_flavor
+  key_pair        = "k8s-admin"
+  security_groups = [openstack_networking_secgroup_v2.k8s.name]
+
+  network {
+    uuid = openstack_networking_network_v2.k8s.id
+  }
+
+  metadata = {
+    role       = "k8s-master"
+    cluster    = var.cluster_name
+    k8s_groups = "kube_control_plane,etcd"
+  }
+}
+
+# Workers
+resource "openstack_compute_instance_v2" "workers" {
+  count           = var.worker_count
+  name            = "${var.cluster_name}-worker-${count.index + 1}"
+  image_name      = "ubuntu-22.04"
+  flavor_name     = var.worker_flavor
+  key_pair        = "k8s-admin"
+  security_groups = [openstack_networking_secgroup_v2.k8s.name]
+
+  network {
+    uuid = openstack_networking_network_v2.k8s.id
+  }
+
+  metadata = {
+    role       = "k8s-worker"
+    cluster    = var.cluster_name
+    k8s_groups = "kube_node"
+  }
+}
+
+# Bastion
+resource "openstack_compute_instance_v2" "bastion" {
+  name            = "${var.cluster_name}-bastion"
+  image_name      = "ubuntu-22.04"
+  flavor_name     = "m1.small"
+  key_pair        = "k8s-admin"
+  security_groups = [openstack_networking_secgroup_v2.k8s.name]
+
+  network {
+    uuid = openstack_networking_network_v2.k8s.id
+  }
+}
+
+resource "openstack_networking_floatingip_v2" "bastion" {
+  pool = "external-net"
+}
+
+resource "openstack_compute_floatingip_associate_v2" "bastion" {
+  floating_ip = openstack_networking_floatingip_v2.bastion.address
+  instance_id = openstack_compute_instance_v2.bastion.id
+}
+
+# Outputs
+output "bastion_floating_ip" {
+  value = openstack_networking_floatingip_v2.bastion.address
+}
+
+output "master_ips" {
+  value = openstack_compute_instance_v2.masters[*].access_ip_v4
+}
+
+output "worker_ips" {
+  value = openstack_compute_instance_v2.workers[*].access_ip_v4
+}
+
+output "kubespray_inventory" {
+  value = templatefile("${path.module}/templates/hosts.yml.tpl", {
+    masters    = openstack_compute_instance_v2.masters
+    workers    = openstack_compute_instance_v2.workers
+    bastion_ip = openstack_networking_floatingip_v2.bastion.address
+  })
+}
+```
+
+> **PRA** : Ce playbook Ansible complet orchestre le déploiement end-to-end d'un cluster Kubernetes production sur OpenStack via Terraform + Kubespray, incluant provisioning infrastructure, génération inventaire, déploiement K8s, configuration cloud provider OpenStack (Cinder CSI, Octavia LB), et validation avec application démo, permettant un déploiement automatisé et reproductible.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

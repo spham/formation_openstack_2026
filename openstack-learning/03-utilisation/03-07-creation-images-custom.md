@@ -500,6 +500,444 @@ Avant de passer au module suivant, vérifiez que vous :
 - [Virt-customize Manual](https://libguestfs.org/virt-customize.1.html)
 - [OpenStack Image Guide](https://docs.openstack.org/image-guide/)
 
+## Automatisation
+
+### Script bash : Build automatisé avec Packer
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Script de build automatisé d'images avec Packer
+# Usage: ./packer-build.sh <template> [version]
+
+PACKER_DIR="${PACKER_DIR:-$(pwd)/packer-templates}"
+OPENRC_FILE="${OPENRC_FILE:-/etc/kolla/admin-openrc.sh}"
+
+# Charger les credentials OpenStack
+if [ -f "$OPENRC_FILE" ]; then
+    source "$OPENRC_FILE"
+else
+    echo "Error: OpenRC file not found: $OPENRC_FILE"
+    exit 1
+fi
+
+# Templates disponibles
+declare -A TEMPLATES=(
+    ["ubuntu-web"]="ubuntu-web.pkr.hcl"
+    ["ubuntu-docker"]="ubuntu-docker.pkr.hcl"
+    ["ubuntu-k8s"]="ubuntu-k8s-worker.pkr.hcl"
+    ["debian-base"]="debian-base.pkr.hcl"
+)
+
+# Build une image
+build_image() {
+    local template=$1
+    local version=${2:-$(date +%Y%m%d)}
+
+    if [ -z "${TEMPLATES[$template]}" ]; then
+        echo "Error: Unknown template: $template"
+        echo "Available templates:"
+        for t in "${!TEMPLATES[@]}"; do
+            echo "  - $t"
+        done
+        exit 1
+    fi
+
+    local template_file="${PACKER_DIR}/${TEMPLATES[$template]}"
+
+    if [ ! -f "$template_file" ]; then
+        echo "Error: Template file not found: $template_file"
+        exit 1
+    fi
+
+    echo "=== Building image: $template (version: $version) ==="
+
+    # Initialiser Packer
+    echo "Initializing Packer..."
+    packer init "$template_file"
+
+    # Valider le template
+    echo "Validating template..."
+    packer validate -var "image_version=$version" "$template_file"
+
+    # Build
+    echo "Building image..."
+    packer build \
+        -var "image_version=$version" \
+        -color=true \
+        "$template_file"
+
+    echo "✅ Build complete!"
+
+    # Vérifier l'image dans Glance
+    local image_name="${template}-${version}"
+    if openstack image show "$image_name" &>/dev/null; then
+        echo "✅ Image available in Glance: $image_name"
+        openstack image show "$image_name" -c id -c name -c status -c size
+    fi
+}
+
+# Build toutes les images
+build_all() {
+    local version=${1:-$(date +%Y%m%d)}
+
+    echo "=== Building all images (version: $version) ==="
+
+    for template in "${!TEMPLATES[@]}"; do
+        echo ""
+        build_image "$template" "$version"
+    done
+
+    echo ""
+    echo "=== All builds complete ==="
+    openstack image list
+}
+
+# Nettoyer les anciennes images
+cleanup_old_images() {
+    local keep_count=${1:-3}
+
+    echo "=== Cleaning up old images (keeping $keep_count most recent) ==="
+
+    # Pour chaque template
+    for template in "${!TEMPLATES[@]}"; do
+        echo ""
+        echo "Processing: $template"
+
+        # Lister les images de ce template (triées par date)
+        local images=$(openstack image list -f value -c ID -c Name | \
+            grep "^[^ ]* ${template}-" | \
+            sort -k2 -r | \
+            tail -n +$((keep_count + 1)) | \
+            awk '{print $1}')
+
+        if [ -z "$images" ]; then
+            echo "  No old images to delete"
+            continue
+        fi
+
+        # Supprimer les anciennes
+        for image_id in $images; do
+            local image_name=$(openstack image show "$image_id" -f value -c name)
+            echo "  Deleting: $image_name ($image_id)"
+            openstack image delete "$image_id"
+        done
+    done
+
+    echo ""
+    echo "✅ Cleanup complete"
+}
+
+# Test d'image
+test_image() {
+    local image_name=$1
+    local flavor=${2:-m1.small}
+    local network=${3:-private-net}
+
+    echo "=== Testing image: $image_name ==="
+
+    # Créer instance de test
+    local test_name="test-${image_name}-$(date +%s)"
+
+    echo "Creating test instance: $test_name"
+    openstack server create \
+        --image "$image_name" \
+        --flavor "$flavor" \
+        --network "$network" \
+        --key-name default-key \
+        --wait \
+        "$test_name"
+
+    # Attendre boot
+    echo "Waiting for instance to boot..."
+    sleep 30
+
+    # Vérifier statut
+    local status=$(openstack server show "$test_name" -f value -c status)
+    echo "Instance status: $status"
+
+    if [ "$status" = "ACTIVE" ]; then
+        echo "✅ Image test passed"
+    else
+        echo "❌ Image test failed"
+    fi
+
+    # Nettoyer
+    read -p "Delete test instance? (yes/no): " delete
+    if [ "$delete" = "yes" ]; then
+        openstack server delete "$test_name"
+        echo "✅ Test instance deleted"
+    fi
+}
+
+# Menu
+show_menu() {
+    echo "=== Packer Image Builder ==="
+    echo "1. Build single image"
+    echo "2. Build all images"
+    echo "3. Test image"
+    echo "4. Cleanup old images"
+    echo "5. List images"
+    echo "0. Exit"
+    echo ""
+    read -p "Choose option: " choice
+
+    case $choice in
+        1)
+            echo "Available templates:"
+            for t in "${!TEMPLATES[@]}"; do
+                echo "  - $t"
+            done
+            read -p "Template name: " template
+            read -p "Version (YYYYMMDD or leave empty for today): " version
+            build_image "$template" "${version:-$(date +%Y%m%d)}"
+            ;;
+        2)
+            read -p "Version (YYYYMMDD or leave empty for today): " version
+            build_all "${version:-$(date +%Y%m%d)}"
+            ;;
+        3)
+            read -p "Image name: " image_name
+            test_image "$image_name"
+            ;;
+        4)
+            read -p "Keep how many recent images? (default: 3): " keep
+            cleanup_old_images "${keep:-3}"
+            ;;
+        5)
+            openstack image list
+            ;;
+        0) exit 0 ;;
+        *) echo "Invalid option" ;;
+    esac
+}
+
+# Exécution
+if [ $# -eq 0 ]; then
+    show_menu
+else
+    case "$1" in
+        build)
+            build_image "${2:-ubuntu-web}" "${3:-$(date +%Y%m%d)}"
+            ;;
+        build-all)
+            build_all "${2:-$(date +%Y%m%d)}"
+            ;;
+        test)
+            test_image "${2}"
+            ;;
+        cleanup)
+            cleanup_old_images "${2:-3}"
+            ;;
+        *)
+            echo "Usage: $0 {build|build-all|test|cleanup} [args...]"
+            exit 1
+            ;;
+    esac
+fi
+```
+
+### Script Python : Modification d'image avec virt-customize
+
+```python
+#!/usr/bin/env python3
+"""
+Modification d'images avec virt-customize
+Usage: ./customize-image.py --base ubuntu-22.04.img --output custom.img --preset web
+"""
+import subprocess
+import argparse
+import sys
+from pathlib import Path
+from typing import List, Dict
+
+class ImageCustomizer:
+    """Customisation d'images avec virt-customize"""
+
+    def __init__(self, base_image: str, output_image: str):
+        self.base_image = base_image
+        self.output_image = output_image
+        self.commands: List[str] = []
+
+    def add_packages(self, packages: List[str]):
+        """Ajouter des packages à installer"""
+        self.commands.extend(['--install', ','.join(packages)])
+        return self
+
+    def run_command(self, command: str):
+        """Ajouter une commande à exécuter"""
+        self.commands.extend(['--run-command', command])
+        return self
+
+    def write_file(self, path: str, content: str):
+        """Écrire un fichier"""
+        self.commands.extend(['--write', f'{path}:{content}'])
+        return self
+
+    def firstboot_command(self, command: str):
+        """Commande à exécuter au premier boot"""
+        self.commands.extend(['--firstboot-command', command])
+        return self
+
+    def apply_preset(self, preset: str):
+        """Appliquer un preset de configuration"""
+        presets = {
+            'web': self._preset_web,
+            'docker': self._preset_docker,
+            'k8s': self._preset_k8s,
+            'minimal': self._preset_minimal
+        }
+
+        if preset not in presets:
+            raise ValueError(f"Unknown preset: {preset}")
+
+        presets[preset]()
+        return self
+
+    def _preset_web(self):
+        """Preset pour serveur web"""
+        self.add_packages(['nginx', 'curl', 'vim'])
+        self.run_command('systemctl enable nginx')
+        self.write_file('/var/www/html/index.html',
+                       '<h1>Custom Image</h1>')
+
+    def _preset_docker(self):
+        """Preset pour hôte Docker"""
+        self.add_packages(['docker.io', 'docker-compose'])
+        self.run_command('systemctl enable docker')
+        self.run_command('usermod -aG docker ubuntu')
+
+    def _preset_k8s(self):
+        """Preset pour nœud Kubernetes"""
+        self.write_file('/etc/modules-load.d/k8s.conf', 'overlay\\nbr_netfilter')
+        self.write_file('/etc/sysctl.d/k8s.conf',
+                       'net.ipv4.ip_forward=1\\nnet.bridge.bridge-nf-call-iptables=1')
+        self.run_command('swapoff -a')
+        self.run_command("sed -i '/ swap / s/^/#/' /etc/fstab")
+
+    def _preset_minimal(self):
+        """Preset minimal (nettoyage uniquement)"""
+        self.run_command('apt-get clean')
+        self.run_command('rm -rf /var/lib/apt/lists/*')
+
+    def build(self, update: bool = True, sparsify: bool = True):
+        """Exécuter la customisation"""
+        print(f"Customizing image: {self.base_image} -> {self.output_image}")
+
+        # Copier l'image de base
+        subprocess.run(['cp', self.base_image, self.output_image], check=True)
+
+        # Construire la commande virt-customize
+        cmd = ['virt-customize', '-a', self.output_image]
+
+        # Update optionnel
+        if update:
+            cmd.append('--update')
+
+        # Ajouter les commandes de customisation
+        cmd.extend(self.commands)
+
+        # Nettoyage final
+        cmd.extend(['--run-command', 'apt-get clean'])
+        cmd.extend(['--run-command', 'rm -rf /var/lib/apt/lists/*'])
+        cmd.extend(['--run-command', 'rm -f /etc/ssh/ssh_host_*'])
+
+        print(f"Running: {' '.join(cmd)}")
+        subprocess.run(cmd, check=True)
+
+        # Sparsify optionnel
+        if sparsify:
+            print("Sparsifying image...")
+            sparse_output = f"{self.output_image}.sparse"
+            subprocess.run([
+                'virt-sparsify', '--compress',
+                self.output_image, sparse_output
+            ], check=True)
+            subprocess.run(['mv', sparse_output, self.output_image], check=True)
+
+        print(f"✅ Image created: {self.output_image}")
+
+        # Afficher la taille
+        size = Path(self.output_image).stat().st_size / (1024**3)
+        print(f"   Size: {size:.2f} GB")
+
+def main():
+    parser = argparse.ArgumentParser(description='Customize cloud images with virt-customize')
+    parser.add_argument('--base', required=True, help='Base image file')
+    parser.add_argument('--output', required=True, help='Output image file')
+    parser.add_argument('--preset', choices=['web', 'docker', 'k8s', 'minimal'],
+                       help='Apply preset configuration')
+    parser.add_argument('--packages', nargs='+', help='Additional packages to install')
+    parser.add_argument('--no-update', action='store_true', help='Skip system update')
+    parser.add_argument('--no-sparsify', action='store_true', help='Skip sparsify')
+    args = parser.parse_args()
+
+    try:
+        customizer = ImageCustomizer(args.base, args.output)
+
+        # Appliquer preset
+        if args.preset:
+            customizer.apply_preset(args.preset)
+
+        # Packages additionnels
+        if args.packages:
+            customizer.add_packages(args.packages)
+
+        # Build
+        customizer.build(
+            update=not args.no_update,
+            sparsify=not args.no_sparsify
+        )
+
+    except Exception as e:
+        print(f"❌ Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+if __name__ == '__main__':
+    main()
+```
+
+### Exemples d'utilisation
+
+```bash
+# Build avec Packer
+./packer-build.sh build ubuntu-web 20250115
+
+# Build toutes les images
+./packer-build.sh build-all
+
+# Customiser une image existante
+./customize-image.py \
+    --base jammy-server-cloudimg-amd64.img \
+    --output ubuntu-web-custom.img \
+    --preset web
+
+# Customisation avancée
+./customize-image.py \
+    --base jammy-server-cloudimg-amd64.img \
+    --output ubuntu-custom.img \
+    --preset docker \
+    --packages vim htop curl
+
+# Tester une image
+./packer-build.sh test ubuntu-web-20250115
+
+# Nettoyer les anciennes images (garder 3 plus récentes)
+./packer-build.sh cleanup 3
+```
+
+> **PRA** : Ces scripts permettent d'automatiser la création d'images personnalisées avec Packer ou virt-customize, incluant des presets pour différents cas d'usage et la gestion du cycle de vie des images.
+
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Comprenez les différentes méthodes de création d'images (snapshot, virt-customize, Packer)
+- [ ] Avez installé Packer et créé au moins un template HCL pour OpenStack
+- [ ] Savez utiliser les provisioners Packer (shell, file, ansible)
+- [ ] Avez créé une image personnalisée complète avec Packer
+- [ ] Comprenez les bonnes pratiques de sécurisation et d'optimisation des images
+
 ---
 
 **Prochaine étape** : [[openstack-learning/04-terraform/04-01-terraform-provider-config]]

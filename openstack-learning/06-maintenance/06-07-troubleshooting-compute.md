@@ -438,6 +438,206 @@ openstack server rebuild ${INSTANCE_ID}
 - [Libvirt Debugging](https://wiki.libvirt.org/page/Debugging)
 - [Nova Admin Guide](https://docs.openstack.org/nova/latest/admin/index.html)
 
+## Automatisation
+
+### Script de Diagnostic Compute Complet
+
+```bash
+#!/bin/bash
+# compute-diagnostic.sh - Diagnostic Nova/libvirt complet
+
+set -euo pipefail
+
+INSTANCE_ID=${1:-""}
+REPORT_FILE="/tmp/compute-diagnostic-$(date +%Y%m%d-%H%M%S).txt"
+
+# Fonctions
+log_section() {
+    echo "" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+    echo "$1" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+}
+
+log() {
+    echo "$1" | tee -a ${REPORT_FILE}
+}
+
+source /etc/kolla/admin-openrc.sh
+
+# Mode: Global ou instance spécifique
+if [ -z "${INSTANCE_ID}" ]; then
+    log_section "DIAGNOSTIC COMPUTE - GLOBAL"
+    DIAGNOSTIC_MODE="global"
+else
+    log_section "DIAGNOSTIC COMPUTE - Instance: ${INSTANCE_ID}"
+    DIAGNOSTIC_MODE="instance"
+fi
+
+# 1. État des services Nova
+log_section "1. NOVA SERVICES"
+openstack compute service list | tee -a ${REPORT_FILE}
+
+SERVICES_DOWN=$(openstack compute service list -f value | grep -c "down" || true)
+if [ ${SERVICES_DOWN} -gt 0 ]; then
+    log "WARNING: ${SERVICES_DOWN} compute services are down!"
+fi
+
+# 2. Hyperviseurs
+log_section "2. HYPERVISORS STATUS"
+openstack hypervisor list | tee -a ${REPORT_FILE}
+
+log ""
+log "Hypervisor Statistics:"
+openstack hypervisor stats show | tee -a ${REPORT_FILE}
+
+# 3. Instance spécifique
+if [ "${DIAGNOSTIC_MODE}" == "instance" ]; then
+    log_section "3. INSTANCE DETAILS"
+
+    openstack server show ${INSTANCE_ID} | tee -a ${REPORT_FILE}
+
+    HYPERVISOR=$(openstack server show ${INSTANCE_ID} -f value -c "OS-EXT-SRV-ATTR:host")
+    INSTANCE_NAME=$(openstack server show ${INSTANCE_ID} -f value -c name)
+    VM_STATE=$(openstack server show ${INSTANCE_ID} -f value -c "OS-EXT-STS:vm_state")
+    TASK_STATE=$(openstack server show ${INSTANCE_ID} -f value -c "OS-EXT-STS:task_state")
+
+    log ""
+    log "Hypervisor: ${HYPERVISOR}"
+    log "VM State: ${VM_STATE}"
+    log "Task State: ${TASK_STATE}"
+
+    # Event history
+    log_section "4. INSTANCE EVENT HISTORY"
+    openstack server event list ${INSTANCE_ID} | tee -a ${REPORT_FILE}
+
+    # Fault message
+    FAULT=$(openstack server show ${INSTANCE_ID} -f value -c fault | tr -d '\n')
+    if [ -n "${FAULT}" ] && [ "${FAULT}" != "None" ]; then
+        log ""
+        log "FAULT MESSAGE:"
+        log "${FAULT}"
+    fi
+
+    # Console log
+    log_section "5. CONSOLE LOG (last 50 lines)"
+    openstack console log show ${INSTANCE_ID} --lines 50 | tee -a ${REPORT_FILE}
+
+    # Libvirt domain on hypervisor
+    log_section "6. LIBVIRT DOMAIN (on ${HYPERVISOR})"
+
+    LIBVIRT_NAME="instance-$(echo ${INSTANCE_ID} | tr -d '-' | cut -c1-8)"
+    log "Libvirt domain name: ${LIBVIRT_NAME}"
+
+    log ""
+    log "Virsh domain info:"
+    ssh ${HYPERVISOR} "docker exec nova_libvirt virsh dominfo ${LIBVIRT_NAME}" 2>&1 | tee -a ${REPORT_FILE} || log "Domain not found in libvirt"
+
+    log ""
+    log "Virsh domain state:"
+    ssh ${HYPERVISOR} "docker exec nova_libvirt virsh domstate ${LIBVIRT_NAME}" 2>&1 | tee -a ${REPORT_FILE} || log "Cannot get domain state"
+
+    # Nova compute logs
+    log_section "7. NOVA COMPUTE LOGS (on ${HYPERVISOR})"
+    ssh ${HYPERVISOR} "docker logs nova_compute 2>&1 | grep ${INSTANCE_ID} | tail -50" | tee -a ${REPORT_FILE}
+
+else
+    # Mode global - Problèmes généraux
+    log_section "3. INSTANCES IN ERROR"
+    openstack server list --all-projects --status ERROR | tee -a ${REPORT_FILE}
+
+    ERROR_COUNT=$(openstack server list --all-projects --status ERROR -f value | wc -l || true)
+    log "Total instances in ERROR: ${ERROR_COUNT}"
+
+    log_section "4. INSTANCES BUILDING (potential stuck)"
+    openstack server list --all-projects --status BUILD | tee -a ${REPORT_FILE}
+
+    log_section "5. CAPACITY CHECK"
+
+    # Per-hypervisor capacity
+    for HV in $(openstack hypervisor list -f value -c "Hypervisor Hostname"); do
+        log ""
+        log "--- ${HV} ---"
+        VCPU_TOTAL=$(openstack hypervisor show ${HV} -f value -c vcpus)
+        VCPU_USED=$(openstack hypervisor show ${HV} -f value -c vcpus_used)
+        RAM_TOTAL=$(openstack hypervisor show ${HV} -f value -c memory_mb)
+        RAM_USED=$(openstack hypervisor show ${HV} -f value -c memory_mb_used)
+
+        VCPU_PCT=$((VCPU_USED * 100 / VCPU_TOTAL))
+        RAM_PCT=$((RAM_USED * 100 / RAM_TOTAL))
+
+        log "vCPUs: ${VCPU_USED}/${VCPU_TOTAL} (${VCPU_PCT}%)"
+        log "RAM: ${RAM_USED}MB/${RAM_TOTAL}MB (${RAM_PCT}%)"
+
+        if [ ${VCPU_PCT} -gt 90 ]; then
+            log "WARNING: CPU usage > 90%"
+        fi
+        if [ ${RAM_PCT} -gt 90 ]; then
+            log "WARNING: RAM usage > 90%"
+        fi
+    done
+fi
+
+# 8. Placement check
+log_section "8. PLACEMENT API"
+openstack resource provider list | tee -a ${REPORT_FILE}
+
+# 9. Nova conductor logs (recent errors)
+log_section "9. NOVA CONDUCTOR LOGS (recent errors)"
+docker logs nova_conductor 2>&1 | grep -i error | tail -30 | tee -a ${REPORT_FILE} || log "No recent errors"
+
+# 10. Nova scheduler logs (recent errors)
+log_section "10. NOVA SCHEDULER LOGS (recent errors)"
+docker logs nova_scheduler 2>&1 | grep -i "no valid host\|filter" | tail -30 | tee -a ${REPORT_FILE} || log "No recent errors"
+
+# 11. Summary
+log_section "11. DIAGNOSTIC SUMMARY"
+
+ISSUES=0
+
+if [ ${SERVICES_DOWN} -gt 0 ]; then
+    log "ISSUE: ${SERVICES_DOWN} Nova services are down"
+    ISSUES=$((ISSUES + 1))
+fi
+
+if [ "${DIAGNOSTIC_MODE}" == "instance" ]; then
+    if [ "${VM_STATE}" == "error" ]; then
+        log "ISSUE: Instance is in ERROR state"
+        ISSUES=$((ISSUES + 1))
+    fi
+
+    if [ "${TASK_STATE}" != "None" ] && [ -n "${TASK_STATE}" ]; then
+        log "WARNING: Instance has active task: ${TASK_STATE}"
+    fi
+fi
+
+if [ "${DIAGNOSTIC_MODE}" == "global" ]; then
+    if [ ${ERROR_COUNT} -gt 0 ]; then
+        log "ISSUE: ${ERROR_COUNT} instances in ERROR state"
+        ISSUES=$((ISSUES + 1))
+    fi
+fi
+
+log ""
+if [ ${ISSUES} -eq 0 ]; then
+    log "STATUS: No critical compute issues detected"
+else
+    log "STATUS: ${ISSUES} critical issue(s) found"
+    log "RECOMMENDATION: Review logs above for detailed error messages"
+fi
+
+log ""
+log "Full report saved to: ${REPORT_FILE}"
+
+echo ""
+echo "========================================="
+echo "Compute diagnostic completed!"
+echo "Report: ${REPORT_FILE}"
+echo "========================================="
+```
+
+> **PRA** : Ce script de diagnostic automatise la vérification complète de la stack compute (Nova + libvirt). Il peut fonctionner en mode global (tous les hyperviseurs) ou ciblé (une instance spécifique), permettant un troubleshooting rapide lors d'incidents.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-08-troubleshooting-stockage]]

@@ -547,6 +547,213 @@ Dans GitLab → Settings → CI/CD → Environments:
 | "Variable not set" | Secret manquant | Configurer dans CI/CD Settings |
 | "Permission denied" | Environnement protégé | Vérifier les droits utilisateur |
 
+## Ressources
+
+- [GitLab Terraform Integration](https://docs.gitlab.com/ee/user/infrastructure/iac/)
+- [GitLab CI/CD Variables](https://docs.gitlab.com/ee/ci/variables/)
+- [Protected Environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+
+## Automatisation
+
+### Pipeline GitLab CI Complète
+
+```yaml
+# .gitlab-ci.yml
+stages:
+  - validate
+  - security
+  - plan
+  - apply
+  - cleanup
+
+variables:
+  TF_ROOT: ${CI_PROJECT_DIR}/environments/${TF_ENV}
+  TF_STATE_NAME: ${TF_ENV}
+  TF_VERSION: "1.6.0"
+  TF_CACHE_KEY: ${TF_ENV}
+
+image:
+  name: hashicorp/terraform:${TF_VERSION}
+  entrypoint: [""]
+
+cache:
+  key: ${TF_CACHE_KEY}
+  paths:
+    - ${TF_ROOT}/.terraform/
+
+.terraform_base: &terraform_base
+  before_script:
+    - cd ${TF_ROOT}
+    - terraform --version
+    # Configuration backend GitLab
+    - |
+      cat > backend.tf <<EOF
+      terraform {
+        backend "http" {
+          address        = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}"
+          lock_address   = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}/lock"
+          unlock_address = "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/${TF_STATE_NAME}/lock"
+          username       = "gitlab-ci-token"
+          password       = "${CI_JOB_TOKEN}"
+          lock_method    = "POST"
+          unlock_method  = "DELETE"
+          retry_wait_min = 5
+        }
+      }
+      EOF
+    - terraform init -reconfigure
+
+# Validation
+validate:
+  stage: validate
+  <<: *terraform_base
+  script:
+    - terraform fmt -check -recursive
+    - terraform validate
+  parallel:
+    matrix:
+      - TF_ENV: [dev, staging, production]
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Scan sécurité
+security:tfsec:
+  stage: security
+  image: aquasec/tfsec:latest
+  script:
+    - tfsec . --format json --out tfsec-report.json
+  artifacts:
+    reports:
+      sast: tfsec-report.json
+  allow_failure: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Plan Dev
+plan:dev:
+  stage: plan
+  <<: *terraform_base
+  variables:
+    TF_ENV: dev
+  script:
+    - terraform plan -out=plan.tfplan
+    - terraform show -no-color plan.tfplan > plan.txt
+  artifacts:
+    paths:
+      - ${TF_ROOT}/plan.tfplan
+      - ${TF_ROOT}/plan.txt
+    expire_in: 1 week
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Plan Staging
+plan:staging:
+  stage: plan
+  <<: *terraform_base
+  variables:
+    TF_ENV: staging
+  script:
+    - terraform plan -out=plan.tfplan
+    - terraform show -no-color plan.tfplan > plan.txt
+  artifacts:
+    paths:
+      - ${TF_ROOT}/plan.tfplan
+      - ${TF_ROOT}/plan.txt
+    expire_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Plan Production
+plan:production:
+  stage: plan
+  <<: *terraform_base
+  variables:
+    TF_ENV: production
+  script:
+    - terraform plan -out=plan.tfplan
+    - terraform show -no-color plan.tfplan > plan.txt
+  artifacts:
+    paths:
+      - ${TF_ROOT}/plan.tfplan
+      - ${TF_ROOT}/plan.txt
+    expire_in: 1 week
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+
+# Apply Dev
+apply:dev:
+  stage: apply
+  <<: *terraform_base
+  variables:
+    TF_ENV: dev
+  script:
+    - terraform apply -auto-approve plan.tfplan
+  dependencies:
+    - plan:dev
+  environment:
+    name: development
+    deployment_tier: development
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+
+# Apply Staging
+apply:staging:
+  stage: apply
+  <<: *terraform_base
+  variables:
+    TF_ENV: staging
+  script:
+    - terraform apply -auto-approve plan.tfplan
+  dependencies:
+    - plan:staging
+  environment:
+    name: staging
+    deployment_tier: staging
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+
+# Apply Production
+apply:production:
+  stage: apply
+  <<: *terraform_base
+  variables:
+    TF_ENV: production
+  script:
+    - terraform apply -auto-approve plan.tfplan
+  dependencies:
+    - plan:production
+  environment:
+    name: production
+    deployment_tier: production
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+      when: manual
+  allow_failure: false
+
+# Destroy (Dev uniquement)
+destroy:dev:
+  stage: cleanup
+  <<: *terraform_base
+  variables:
+    TF_ENV: dev
+  script:
+    - terraform destroy -auto-approve
+  environment:
+    name: development
+    action: stop
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: manual
+  allow_failure: true
+```
+
+> **PRA** : Cette pipeline GitLab CI permet de recréer l'infrastructure OpenStack de manière reproductible avec validation automatique, scan de sécurité, plans par environnement, et déploiement contrôlé avec approbations manuelles.
+
 ## Checkpoint
 
 - [ ] J'ai configuré une pipeline GitLab CI/CD pour Terraform
@@ -554,12 +761,6 @@ Dans GitLab → Settings → CI/CD → Environments:
 - [ ] J'ai testé le backend state HTTP de GitLab
 - [ ] Je sais configurer des environnements protégés avec approbations
 - [ ] J'ai implémenté le workflow avec merge requests et plan automatique
-
-## Ressources
-
-- [GitLab Terraform Integration](https://docs.gitlab.com/ee/user/infrastructure/iac/)
-- [GitLab CI/CD Variables](https://docs.gitlab.com/ee/ci/variables/)
-- [Protected Environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
 
 ---
 

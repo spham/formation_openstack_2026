@@ -448,6 +448,226 @@ echo ""
 echo "Connexion: ssh ubuntu@$FLOAT"
 ```
 
+## Ressources
+
+- [Nova User Guide](https://docs.openstack.org/nova/latest/user/index.html)
+- [Cloud-init Documentation](https://cloudinit.readthedocs.io/)
+- [OpenStack Server Create API](https://docs.openstack.org/api-ref/compute/#create-server)
+
+## Automatisation
+
+### Script Création VM de Test Complète
+
+```bash
+#!/bin/bash
+# create-test-vm.sh
+set -euo pipefail
+
+# Variables
+INSTANCE_NAME="${1:-test-vm-$(date +%s)}"
+IMAGE="${2:-ubuntu-22.04}"
+FLAVOR="${3:-m1.small}"
+NETWORK="${4:-private-net}"
+KEY_NAME="${5:-default-key}"
+
+source /etc/kolla/admin-openrc.sh
+
+echo "=== Création d'une VM de Test Complète ==="
+echo "Nom: $INSTANCE_NAME"
+echo "Image: $IMAGE"
+echo "Flavor: $FLAVOR"
+echo ""
+
+# Vérifications préalables
+echo "[Vérifications]"
+if ! openstack image show "$IMAGE" &>/dev/null; then
+    echo "❌ Image $IMAGE non trouvée"
+    exit 1
+fi
+
+if ! openstack flavor show "$FLAVOR" &>/dev/null; then
+    echo "❌ Flavor $FLAVOR non trouvé"
+    exit 1
+fi
+
+if ! openstack network show "$NETWORK" &>/dev/null; then
+    echo "❌ Réseau $NETWORK non trouvé"
+    exit 1
+fi
+
+if ! openstack keypair show "$KEY_NAME" &>/dev/null; then
+    echo "⚠️  Keypair $KEY_NAME non trouvée, création..."
+    if [ -f ~/.ssh/id_rsa.pub ]; then
+        openstack keypair create --public-key ~/.ssh/id_rsa.pub "$KEY_NAME"
+    else
+        echo "❌ Aucune clé SSH trouvée, créez-en une avec: ssh-keygen"
+        exit 1
+    fi
+fi
+
+# Cloud-init user-data
+USER_DATA="/tmp/cloud-init-${INSTANCE_NAME}.yaml"
+cat > "$USER_DATA" << 'EOF'
+#cloud-config
+hostname: ${INSTANCE_NAME}
+manage_etc_hosts: true
+
+package_update: true
+packages:
+  - curl
+  - vim
+  - htop
+  - net-tools
+
+runcmd:
+  - echo "VM provisioned at $(date)" > /var/log/provision-complete.log
+  - curl -s http://169.254.169.254/latest/meta-data/instance-id > /tmp/instance-id
+
+final_message: "VM ready after $UPTIME seconds"
+EOF
+
+# Créer l'instance
+echo ""
+echo "[1/4] Création de l'instance..."
+openstack server create \
+    --image "$IMAGE" \
+    --flavor "$FLAVOR" \
+    --network "$NETWORK" \
+    --security-group default \
+    --key-name "$KEY_NAME" \
+    --user-data "$USER_DATA" \
+    --wait \
+    "$INSTANCE_NAME"
+
+# Vérifier le statut
+STATUS=$(openstack server show "$INSTANCE_NAME" -f value -c status)
+if [ "$STATUS" != "ACTIVE" ]; then
+    echo "❌ Instance en état $STATUS"
+    openstack server show "$INSTANCE_NAME" -c fault
+    exit 1
+fi
+
+FIXED_IP=$(openstack server show "$INSTANCE_NAME" -f value -c addresses | cut -d= -f2)
+echo "✅ Instance ACTIVE avec IP: $FIXED_IP"
+
+# Créer et associer floating IP
+echo ""
+echo "[2/4] Création de la floating IP..."
+FLOAT_IP=$(openstack floating ip create external-net -f value -c floating_ip_address)
+openstack server add floating ip "$INSTANCE_NAME" "$FLOAT_IP"
+echo "✅ Floating IP associée: $FLOAT_IP"
+
+# Attendre que l'instance soit prête
+echo ""
+echo "[3/4] Attente de la disponibilité SSH..."
+MAX_WAIT=60
+WAITED=0
+while [ $WAITED -lt $MAX_WAIT ]; do
+    if ping -c 1 -W 2 "$FLOAT_IP" &>/dev/null; then
+        echo "✅ Instance pingable"
+        break
+    fi
+    sleep 2
+    ((WAITED+=2))
+    echo -n "."
+done
+
+if [ $WAITED -ge $MAX_WAIT ]; then
+    echo ""
+    echo "⚠️  Timeout waiting for ping"
+fi
+
+# Test SSH
+echo ""
+echo "[4/4] Test SSH..."
+sleep 10  # Attendre SSH daemon
+
+SSH_USER="ubuntu"
+if [[ "$IMAGE" == *"cirros"* ]]; then
+    SSH_USER="cirros"
+fi
+
+if ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 "${SSH_USER}@${FLOAT_IP}" "echo 'SSH OK'" &>/dev/null; then
+    echo "✅ SSH accessible"
+else
+    echo "⚠️  SSH non accessible (peut être normal, vérifier security groups)"
+fi
+
+# Résumé
+echo ""
+echo "╔════════════════════════════════════════╗"
+echo "║         VM Créée avec Succès            ║"
+echo "╚════════════════════════════════════════╝"
+echo ""
+echo "Instance: $INSTANCE_NAME"
+echo "Status: $STATUS"
+echo "IP Fixe: $FIXED_IP"
+echo "Floating IP: $FLOAT_IP"
+echo ""
+echo "Connexion SSH:"
+echo "  ssh ${SSH_USER}@${FLOAT_IP}"
+echo ""
+echo "Console VNC:"
+echo "  openstack console url show $INSTANCE_NAME"
+echo ""
+echo "Logs:"
+echo "  openstack console log show $INSTANCE_NAME"
+echo ""
+echo "Suppression:"
+echo "  openstack server delete $INSTANCE_NAME"
+echo "  openstack floating ip delete $FLOAT_IP"
+
+# Cleanup user-data
+rm -f "$USER_DATA"
+```
+
+> **PRA** : Ce script crée une VM de test complète avec vérifications, cloud-init, floating IP et tests de connectivité.
+
+### Test Rapide de Création
+
+```bash
+#!/bin/bash
+# quick-vm-test.sh
+# Test rapide de création/suppression d'instance
+
+set -euo pipefail
+
+source /etc/kolla/admin-openrc.sh
+
+echo "=== Test Rapide Création/Suppression VM ==="
+
+TEST_NAME="quick-test-$(date +%s)"
+
+# Créer
+echo "[1/3] Création..."
+openstack server create \
+    --image cirros-0.6.2 \
+    --flavor m1.tiny \
+    --network private-net \
+    --wait \
+    "$TEST_NAME" &>/dev/null
+
+STATUS=$(openstack server show "$TEST_NAME" -f value -c status)
+
+if [ "$STATUS" == "ACTIVE" ]; then
+    echo "✅ Création réussie (état: $STATUS)"
+else
+    echo "❌ Création échouée (état: $STATUS)"
+    openstack server delete "$TEST_NAME" --wait
+    exit 1
+fi
+
+# Attendre quelques secondes
+echo "[2/3] Attente..."
+sleep 5
+
+# Supprimer
+echo "[3/3] Suppression..."
+openstack server delete "$TEST_NAME" --wait
+
+echo "✅ Test réussi - Création/Suppression OK"
+```
+
 ## Checkpoint
 
 Avant de passer à la Phase 3 (Utilisation), assurez-vous que vous :
@@ -457,12 +677,6 @@ Avant de passer à la Phase 3 (Utilisation), assurez-vous que vous :
 - [ ] Savez créer et associer une floating IP à une instance
 - [ ] Pouvez vous connecter en SSH à une instance via sa floating IP
 - [ ] Comprenez les différents états d'une instance (BUILD, ACTIVE, ERROR, etc.)
-
-## Ressources
-
-- [Nova User Guide](https://docs.openstack.org/nova/latest/user/index.html)
-- [Cloud-init Documentation](https://cloudinit.readthedocs.io/)
-- [OpenStack Server Create API](https://docs.openstack.org/api-ref/compute/#create-server)
 
 ---
 

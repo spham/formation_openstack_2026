@@ -298,6 +298,127 @@ kvm-ok 2>/dev/null || echo "cpu-checker non installé"
 - [OpenStack Nova Hypervisors](https://docs.openstack.org/nova/latest/admin/configuration/hypervisors.html)
 - [Nested Virtualization](https://www.linux-kvm.org/page/Nested_Guests)
 
+## Automatisation
+
+### Script de vérification et activation KVM
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "=== Vérification et activation de la virtualisation KVM ==="
+
+# Vérifier le support CPU
+echo ""
+echo "[1/5] Vérification support CPU virtualisation..."
+VIRT_FLAGS=$(grep -o -E '(vmx|svm)' /proc/cpuinfo | sort -u)
+if [ -z "${VIRT_FLAGS}" ]; then
+    echo "ERREUR: CPU ne supporte pas la virtualisation (pas de flags vmx/svm)"
+    echo "Vérifier les paramètres BIOS/UEFI"
+    exit 1
+fi
+echo "OK: Flags détectés: ${VIRT_FLAGS}"
+
+# Détecter le type de CPU
+if echo "${VIRT_FLAGS}" | grep -q vmx; then
+    CPU_TYPE="intel"
+    KVM_MODULE="kvm_intel"
+elif echo "${VIRT_FLAGS}" | grep -q svm; then
+    CPU_TYPE="amd"
+    KVM_MODULE="kvm_amd"
+fi
+echo "Type CPU: ${CPU_TYPE}"
+
+# Vérifier/Charger modules KVM
+echo ""
+echo "[2/5] Vérification modules KVM..."
+if ! lsmod | grep -q "^kvm "; then
+    echo "Chargement du module kvm..."
+    modprobe kvm
+fi
+
+if ! lsmod | grep -q "^${KVM_MODULE} "; then
+    echo "Chargement du module ${KVM_MODULE}..."
+    modprobe "${KVM_MODULE}"
+fi
+echo "OK: Modules KVM chargés"
+
+# Vérifier /dev/kvm
+echo ""
+echo "[3/5] Vérification /dev/kvm..."
+if [ ! -e /dev/kvm ]; then
+    echo "ERREUR: /dev/kvm n'existe pas"
+    exit 1
+fi
+ls -la /dev/kvm
+echo "OK: /dev/kvm accessible"
+
+# Activer nested virtualization
+echo ""
+echo "[4/5] Configuration nested virtualization..."
+NESTED_PARAM="/sys/module/${KVM_MODULE}/parameters/nested"
+if [ -f "${NESTED_PARAM}" ]; then
+    NESTED_STATUS=$(cat "${NESTED_PARAM}")
+    echo "Statut actuel: ${NESTED_STATUS}"
+
+    if [[ "${NESTED_STATUS}" =~ ^(N|0)$ ]]; then
+        echo "Activation de nested virtualization..."
+
+        # Configuration permanente
+        echo "options ${KVM_MODULE} nested=1" > /etc/modprobe.d/kvm-nested.conf
+
+        # Rechargement du module (attention: nécessite aucune VM active)
+        if lsmod | grep -q "${KVM_MODULE}"; then
+            echo "Déchargement ${KVM_MODULE}..."
+            modprobe -r "${KVM_MODULE}" || {
+                echo "ATTENTION: Impossible de décharger ${KVM_MODULE} (VMs actives?)"
+                echo "Rebooter le serveur pour activer nested virtualization"
+            }
+        fi
+
+        echo "Rechargement ${KVM_MODULE}..."
+        modprobe "${KVM_MODULE}"
+
+        NESTED_STATUS=$(cat "${NESTED_PARAM}")
+        echo "Nouveau statut: ${NESTED_STATUS}"
+    fi
+    echo "OK: Nested virtualization activé"
+else
+    echo "ATTENTION: Paramètre nested non disponible pour ${KVM_MODULE}"
+fi
+
+# Installer outils de virtualisation
+echo ""
+echo "[5/5] Installation des outils de virtualisation..."
+PACKAGES="qemu-kvm libvirt-daemon-system libvirt-clients virtinst cpu-checker"
+for pkg in ${PACKAGES}; do
+    if ! dpkg -l | grep -q "^ii  ${pkg} "; then
+        echo "Installation de ${pkg}..."
+        apt-get install -y "${pkg}"
+    fi
+done
+
+# Activer libvirtd
+systemctl enable --now libvirtd
+
+# Vérification finale
+echo ""
+echo "=== Vérification finale ==="
+if command -v kvm-ok &> /dev/null; then
+    kvm-ok
+fi
+
+echo ""
+echo "Configuration terminée!"
+echo "Résumé:"
+echo "  - CPU Type: ${CPU_TYPE}"
+echo "  - KVM Module: ${KVM_MODULE}"
+echo "  - Nested: $(cat ${NESTED_PARAM} 2>/dev/null || echo 'N/A')"
+echo "  - /dev/kvm: $(ls -la /dev/kvm)"
+```
+
+> **PRA** : Ce script peut être exécuté pour vérifier le support KVM du serveur et activer automatiquement la nested virtualization. Idempotent et détecte automatiquement le type de processeur (Intel/AMD).
+
 ## Checkpoint
 
 - [ ] Je sais vérifier les flags de virtualisation CPU (vmx/svm)

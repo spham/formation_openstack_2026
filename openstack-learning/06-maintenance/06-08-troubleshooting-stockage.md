@@ -415,6 +415,231 @@ done
 - [Ceph Troubleshooting](https://docs.ceph.com/en/latest/rados/troubleshooting/)
 - [Glance Admin Guide](https://docs.openstack.org/glance/latest/admin/)
 
+## Automatisation
+
+### Script de Diagnostic Stockage Complet (Cinder/LVM/Ceph)
+
+```bash
+#!/bin/bash
+# storage-diagnostic.sh - Diagnostic Cinder/LVM/Ceph complet
+
+set -euo pipefail
+
+VOLUME_ID=${1:-""}
+REPORT_FILE="/tmp/storage-diagnostic-$(date +%Y%m%d-%H%M%S).txt"
+
+# Fonctions
+log_section() {
+    echo "" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+    echo "$1" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+}
+
+log() {
+    echo "$1" | tee -a ${REPORT_FILE}
+}
+
+source /etc/kolla/admin-openrc.sh
+
+# Mode: Global ou volume spécifique
+if [ -z "${VOLUME_ID}" ]; then
+    log_section "DIAGNOSTIC STOCKAGE - GLOBAL"
+    DIAGNOSTIC_MODE="global"
+else
+    log_section "DIAGNOSTIC STOCKAGE - Volume: ${VOLUME_ID}"
+    DIAGNOSTIC_MODE="volume"
+fi
+
+# 1. Services Cinder
+log_section "1. CINDER SERVICES"
+openstack volume service list | tee -a ${REPORT_FILE}
+
+SERVICES_DOWN=$(openstack volume service list -f value | grep -c "down" || true)
+if [ ${SERVICES_DOWN} -gt 0 ]; then
+    log "WARNING: ${SERVICES_DOWN} Cinder services are down!"
+fi
+
+# 2. Backends et pools
+log_section "2. STORAGE BACKENDS AND POOLS"
+cinder get-pools --detail | tee -a ${REPORT_FILE}
+
+# 3. Volume spécifique
+if [ "${DIAGNOSTIC_MODE}" == "volume" ]; then
+    log_section "3. VOLUME DETAILS"
+
+    openstack volume show ${VOLUME_ID} | tee -a ${REPORT_FILE}
+
+    VOL_STATUS=$(openstack volume show ${VOLUME_ID} -f value -c status)
+    VOL_SIZE=$(openstack volume show ${VOLUME_ID} -f value -c size)
+    ATTACH_STATUS=$(openstack volume show ${VOLUME_ID} -f value -c attachments)
+    BACKEND=$(openstack volume show ${VOLUME_ID} -f value -c "os-vol-host-attr:host" | cut -d@ -f2 | cut -d# -f1)
+
+    log ""
+    log "Status: ${VOL_STATUS}"
+    log "Size: ${VOL_SIZE} GB"
+    log "Backend: ${BACKEND}"
+    log "Attachments: ${ATTACH_STATUS}"
+
+    # Cinder logs pour ce volume
+    log_section "4. CINDER VOLUME LOGS"
+    docker logs cinder_volume 2>&1 | grep ${VOLUME_ID} | tail -50 | tee -a ${REPORT_FILE}
+
+else
+    # Mode global
+    log_section "3. VOLUMES IN ERROR"
+    openstack volume list --all-projects --status error | tee -a ${REPORT_FILE}
+
+    ERROR_COUNT=$(openstack volume list --all-projects --status error -f value | wc -l || true)
+    log "Total volumes in ERROR: ${ERROR_COUNT}"
+
+    log_section "4. VOLUMES CREATING (potential stuck)"
+    openstack volume list --all-projects --status creating | tee -a ${REPORT_FILE}
+
+    log_section "5. VOLUMES DELETING (potential stuck)"
+    openstack volume list --all-projects --status deleting | tee -a ${REPORT_FILE}
+fi
+
+# Détecter le backend type (LVM ou Ceph)
+BACKEND_TYPE="unknown"
+if docker ps | grep -q ceph_mon; then
+    BACKEND_TYPE="ceph"
+elif docker ps | grep -q cinder_volume; then
+    if docker exec cinder_volume vgs 2>/dev/null | grep -q cinder-volumes; then
+        BACKEND_TYPE="lvm"
+    fi
+fi
+
+log_section "5. BACKEND TYPE DETECTION"
+log "Detected backend: ${BACKEND_TYPE}"
+
+# Diagnostic spécifique au backend
+if [ "${BACKEND_TYPE}" == "lvm" ]; then
+    log_section "6. LVM BACKEND DIAGNOSTIC"
+
+    log "Volume Groups:"
+    docker exec cinder_volume vgs -o +vg_free | tee -a ${REPORT_FILE}
+
+    log ""
+    log "Logical Volumes:"
+    docker exec cinder_volume lvs | tee -a ${REPORT_FILE}
+
+    log ""
+    log "Thin Pool Status:"
+    docker exec cinder_volume lvs -o +data_percent,metadata_percent | grep pool | tee -a ${REPORT_FILE}
+
+    # Vérifier si le thin pool est plein
+    POOL_USAGE=$(docker exec cinder_volume lvs --noheadings -o data_percent | head -1 | tr -d ' ')
+    if [ -n "${POOL_USAGE}" ]; then
+        POOL_USAGE_INT=${POOL_USAGE%.*}
+        if [ ${POOL_USAGE_INT} -gt 90 ]; then
+            log "WARNING: Thin pool usage > 90%!"
+        fi
+    fi
+
+    log ""
+    log "iSCSI Targets:"
+    docker exec cinder_volume targetcli ls 2>/dev/null | tee -a ${REPORT_FILE} || log "targetcli not available"
+
+elif [ "${BACKEND_TYPE}" == "ceph" ]; then
+    log_section "6. CEPH BACKEND DIAGNOSTIC"
+
+    log "Ceph Cluster Status:"
+    docker exec ceph_mon ceph status | tee -a ${REPORT_FILE}
+
+    log ""
+    log "Ceph Health:"
+    docker exec ceph_mon ceph health detail | tee -a ${REPORT_FILE}
+
+    log ""
+    log "Ceph Pools:"
+    docker exec ceph_mon ceph osd pool ls detail | tee -a ${REPORT_FILE}
+
+    log ""
+    log "Ceph Space Usage:"
+    docker exec ceph_mon ceph df | tee -a ${REPORT_FILE}
+
+    log ""
+    log "OSDs Status:"
+    docker exec ceph_mon ceph osd tree | tee -a ${REPORT_FILE}
+
+    # Vérifier les OSDs down
+    OSDS_DOWN=$(docker exec ceph_mon ceph osd tree | grep -c " down " || true)
+    if [ ${OSDS_DOWN} -gt 0 ]; then
+        log "WARNING: ${OSDS_DOWN} OSDs are down!"
+    fi
+
+    # Si volume spécifique
+    if [ "${DIAGNOSTIC_MODE}" == "volume" ]; then
+        log ""
+        log "RBD Image for volume ${VOLUME_ID}:"
+        docker exec ceph_mon rbd info volumes/volume-${VOLUME_ID} 2>&1 | tee -a ${REPORT_FILE} || log "RBD image not found"
+
+        log ""
+        log "RBD Watchers:"
+        docker exec ceph_mon rbd status volumes/volume-${VOLUME_ID} 2>&1 | tee -a ${REPORT_FILE} || log "No watchers"
+    fi
+fi
+
+# 7. Glance (images)
+log_section "7. GLANCE IMAGES"
+openstack image list --limit 10 | tee -a ${REPORT_FILE}
+
+IMAGES_ERROR=$(openstack image list --status error -f value | wc -l || true)
+if [ ${IMAGES_ERROR} -gt 0 ]; then
+    log "WARNING: ${IMAGES_ERROR} images in ERROR status"
+    openstack image list --status error | tee -a ${REPORT_FILE}
+fi
+
+# 8. Summary
+log_section "8. DIAGNOSTIC SUMMARY"
+
+ISSUES=0
+
+if [ ${SERVICES_DOWN} -gt 0 ]; then
+    log "ISSUE: ${SERVICES_DOWN} Cinder services are down"
+    ISSUES=$((ISSUES + 1))
+fi
+
+if [ "${DIAGNOSTIC_MODE}" == "volume" ]; then
+    if [ "${VOL_STATUS}" == "error" ]; then
+        log "ISSUE: Volume is in ERROR state"
+        ISSUES=$((ISSUES + 1))
+    fi
+fi
+
+if [ "${DIAGNOSTIC_MODE}" == "global" ]; then
+    if [ ${ERROR_COUNT} -gt 0 ]; then
+        log "ISSUE: ${ERROR_COUNT} volumes in ERROR state"
+        ISSUES=$((ISSUES + 1))
+    fi
+fi
+
+if [ "${BACKEND_TYPE}" == "ceph" ] && [ ${OSDS_DOWN} -gt 0 ]; then
+    log "ISSUE: ${OSDS_DOWN} Ceph OSDs are down"
+    ISSUES=$((ISSUES + 1))
+fi
+
+log ""
+if [ ${ISSUES} -eq 0 ]; then
+    log "STATUS: No critical storage issues detected"
+else
+    log "STATUS: ${ISSUES} critical issue(s) found"
+    log "RECOMMENDATION: Review logs above for detailed error messages"
+fi
+
+log ""
+log "Full report saved to: ${REPORT_FILE}"
+
+echo ""
+echo "========================================="
+echo "Storage diagnostic completed!"
+echo "Report: ${REPORT_FILE}"
+echo "========================================="
+```
+
+> **PRA** : Ce script de diagnostic détecte automatiquement le backend de stockage (LVM ou Ceph) et effectue les vérifications appropriées. Il peut analyser un volume spécifique ou l'ensemble de l'infrastructure de stockage, accélérant le troubleshooting lors d'incidents.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-09-securite-hardening]]

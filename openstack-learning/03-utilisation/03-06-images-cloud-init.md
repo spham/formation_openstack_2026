@@ -442,6 +442,380 @@ Avant de passer au module suivant, vérifiez que vous :
 - [Ubuntu Cloud Images](https://cloud-images.ubuntu.com/)
 - [OpenStack Metadata Service](https://docs.openstack.org/nova/latest/user/metadata.html)
 
+## Automatisation
+
+### Script bash : Téléchargement et upload d'images cloud
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Script de téléchargement et upload d'images cloud vers Glance
+# Usage: ./upload-cloud-images.sh
+
+source "${OPENRC_FILE:-/etc/kolla/admin-openrc.sh}"
+
+IMAGES_DIR="${IMAGES_DIR:-/tmp/cloud-images}"
+mkdir -p "$IMAGES_DIR"
+
+# Définition des images à télécharger
+declare -A IMAGES=(
+    ["ubuntu-22.04"]="https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img"
+    ["ubuntu-24.04"]="https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
+    ["debian-12"]="https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-amd64.qcow2"
+    ["rocky-9"]="https://download.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
+)
+
+# Télécharger une image
+download_image() {
+    local name=$1
+    local url=$2
+    local filename=$(basename "$url")
+    local filepath="${IMAGES_DIR}/${filename}"
+
+    if [ -f "$filepath" ]; then
+        echo "Image already downloaded: $filepath"
+        return 0
+    fi
+
+    echo "Downloading $name from $url..."
+    wget -q --show-progress -O "$filepath" "$url"
+    echo "✅ Downloaded: $filepath"
+}
+
+# Uploader vers Glance
+upload_to_glance() {
+    local name=$1
+    local url=$2
+    local filename=$(basename "$url")
+    local filepath="${IMAGES_DIR}/${filename}"
+
+    # Vérifier si l'image existe déjà
+    if openstack image show "$name" &>/dev/null; then
+        echo "Image $name already exists in Glance"
+        read -p "Replace? (yes/no): " replace
+        if [ "$replace" != "yes" ]; then
+            return 0
+        fi
+        openstack image delete "$name"
+    fi
+
+    echo "Uploading $name to Glance..."
+
+    # Déterminer le format
+    local disk_format="qcow2"
+    if [[ "$filename" == *.img ]]; then
+        disk_format="qcow2"
+    fi
+
+    # Upload
+    openstack image create \
+        --disk-format "$disk_format" \
+        --container-format bare \
+        --public \
+        --property hw_disk_bus=virtio \
+        --property hw_vif_model=virtio \
+        --property hw_qemu_guest_agent=yes \
+        --file "$filepath" \
+        "$name"
+
+    echo "✅ Uploaded: $name"
+}
+
+# Upload toutes les images
+upload_all() {
+    for name in "${!IMAGES[@]}"; do
+        url="${IMAGES[$name]}"
+        echo ""
+        echo "=== Processing $name ==="
+        download_image "$name" "$url"
+        upload_to_glance "$name" "$url"
+    done
+
+    echo ""
+    echo "=== Upload Complete ==="
+    openstack image list
+}
+
+# Nettoyer les fichiers téléchargés
+cleanup() {
+    echo "Cleaning up downloaded files..."
+    rm -rf "$IMAGES_DIR"
+    echo "✅ Cleaned up"
+}
+
+# Menu
+show_menu() {
+    echo "=== Cloud Image Management ==="
+    echo "1. Upload all images"
+    echo "2. Upload specific image"
+    echo "3. List Glance images"
+    echo "4. Cleanup downloaded files"
+    echo "0. Exit"
+    echo ""
+    read -p "Choose option: " choice
+
+    case $choice in
+        1) upload_all ;;
+        2)
+            echo "Available images:"
+            for name in "${!IMAGES[@]}"; do
+                echo "  - $name"
+            done
+            read -p "Image name: " name
+            if [ -n "${IMAGES[$name]}" ]; then
+                download_image "$name" "${IMAGES[$name]}"
+                upload_to_glance "$name" "${IMAGES[$name]}"
+            else
+                echo "Unknown image: $name"
+            fi
+            ;;
+        3) openstack image list ;;
+        4) cleanup ;;
+        0) exit 0 ;;
+        *) echo "Invalid option" ;;
+    esac
+}
+
+# Exécution
+if [ $# -eq 0 ]; then
+    show_menu
+else
+    case "$1" in
+        upload-all) upload_all ;;
+        cleanup) cleanup ;;
+        *) echo "Usage: $0 {upload-all|cleanup}"; exit 1 ;;
+    esac
+fi
+```
+
+### Script Python : Génération et test de cloud-config
+
+```python
+#!/usr/bin/env python3
+"""
+Génération et validation de fichiers cloud-config
+"""
+import yaml
+import sys
+import subprocess
+from pathlib import Path
+from typing import Dict, List
+
+class CloudConfigGenerator:
+    """Générateur de fichiers cloud-config"""
+
+    @staticmethod
+    def generate_web_server(hostname: str = 'web-server') -> Dict:
+        """Génère un cloud-config pour serveur web"""
+        return {
+            '#cloud-config': None,
+            'hostname': hostname,
+            'manage_etc_hosts': True,
+            'package_update': True,
+            'packages': [
+                'nginx',
+                'curl',
+                'vim'
+            ],
+            'write_files': [
+                {
+                    'path': '/var/www/html/index.html',
+                    'content': f'''<!DOCTYPE html>
+<html>
+<head><title>{hostname}</title></head>
+<body>
+<h1>Hello from {hostname}!</h1>
+<p>Provisioned with cloud-init</p>
+</body>
+</html>
+'''
+                }
+            ],
+            'runcmd': [
+                'systemctl enable nginx',
+                'systemctl start nginx'
+            ],
+            'final_message': 'Web server ready!'
+        }
+
+    @staticmethod
+    def generate_docker_host(users: List[str] = None) -> Dict:
+        """Génère un cloud-config pour hôte Docker"""
+        if users is None:
+            users = ['ubuntu']
+
+        return {
+            '#cloud-config': None,
+            'package_update': True,
+            'packages': [
+                'apt-transport-https',
+                'ca-certificates',
+                'curl',
+                'gnupg',
+                'lsb-release'
+            ],
+            'runcmd': [
+                'curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /usr/share/keyrings/docker-archive-keyring.gpg',
+                'echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-archive-keyring.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" > /etc/apt/sources.list.d/docker.list',
+                'apt-get update',
+                'apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin',
+                'systemctl enable docker',
+                *[f'usermod -aG docker {user}' for user in users]
+            ],
+            'final_message': 'Docker host ready!'
+        }
+
+    @staticmethod
+    def generate_k8s_node() -> Dict:
+        """Génère un cloud-config pour nœud Kubernetes"""
+        return {
+            '#cloud-config': None,
+            'package_update': True,
+            'write_files': [
+                {
+                    'path': '/etc/modules-load.d/k8s.conf',
+                    'content': 'overlay\nbr_netfilter\n'
+                },
+                {
+                    'path': '/etc/sysctl.d/k8s.conf',
+                    'content': '''net.bridge.bridge-nf-call-iptables  = 1
+net.bridge.bridge-nf-call-ip6tables = 1
+net.ipv4.ip_forward                 = 1
+'''
+                }
+            ],
+            'runcmd': [
+                'modprobe overlay',
+                'modprobe br_netfilter',
+                'sysctl --system',
+                'swapoff -a',
+                "sed -i '/ swap / s/^/#/' /etc/fstab"
+            ],
+            'final_message': 'Kubernetes node prepared'
+        }
+
+    def save(self, config: Dict, output_path: str):
+        """Sauvegarde le cloud-config dans un fichier"""
+        # Retirer la clé #cloud-config du dict pour l'écrire manuellement
+        config_copy = {k: v for k, v in config.items() if k != '#cloud-config'}
+
+        with open(output_path, 'w') as f:
+            f.write('#cloud-config\n')
+            yaml.dump(config_copy, f, default_flow_style=False, sort_keys=False)
+
+        print(f"✅ Cloud-config saved to: {output_path}")
+
+    def validate(self, config_path: str) -> bool:
+        """Valide la syntaxe YAML du cloud-config"""
+        try:
+            with open(config_path, 'r') as f:
+                content = f.read()
+
+            # Vérifier la première ligne
+            if not content.startswith('#cloud-config'):
+                print("❌ Missing #cloud-config header")
+                return False
+
+            # Valider le YAML
+            yaml.safe_load(content)
+            print("✅ YAML syntax valid")
+
+            # Valider avec cloud-init si disponible
+            try:
+                result = subprocess.run(
+                    ['cloud-init', 'schema', '--config-file', config_path],
+                    capture_output=True,
+                    text=True
+                )
+                if result.returncode == 0:
+                    print("✅ Cloud-init schema valid")
+                    return True
+                else:
+                    print(f"❌ Cloud-init validation errors:\n{result.stderr}")
+                    return False
+            except FileNotFoundError:
+                print("⚠️  cloud-init not installed, skipping schema validation")
+                return True
+
+        except yaml.YAMLError as e:
+            print(f"❌ YAML syntax error: {e}")
+            return False
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Cloud-config generator and validator')
+    parser.add_argument('action', choices=['generate', 'validate'])
+    parser.add_argument('--type', choices=['web', 'docker', 'k8s'], help='Template type (for generate)')
+    parser.add_argument('--output', '-o', help='Output file')
+    parser.add_argument('--file', '-f', help='File to validate')
+    args = parser.parse_args()
+
+    generator = CloudConfigGenerator()
+
+    if args.action == 'generate':
+        if not args.type or not args.output:
+            parser.error('--type and --output required for generate')
+
+        if args.type == 'web':
+            config = generator.generate_web_server()
+        elif args.type == 'docker':
+            config = generator.generate_docker_host()
+        elif args.type == 'k8s':
+            config = generator.generate_k8s_node()
+
+        generator.save(config, args.output)
+
+    elif args.action == 'validate':
+        if not args.file:
+            parser.error('--file required for validate')
+
+        if generator.validate(args.file):
+            sys.exit(0)
+        else:
+            sys.exit(1)
+
+if __name__ == '__main__':
+    main()
+```
+
+### Exemples d'utilisation
+
+```bash
+# Télécharger et uploader toutes les images
+./upload-cloud-images.sh upload-all
+
+# Générer cloud-config pour serveur web
+./cloud-config-generator.py generate --type web --output web-server.yaml
+
+# Générer cloud-config pour Docker host
+./cloud-config-generator.py generate --type docker --output docker-host.yaml
+
+# Valider un cloud-config
+./cloud-config-generator.py validate --file web-server.yaml
+
+# Créer une instance avec cloud-config
+openstack server create \
+    --image ubuntu-22.04 \
+    --flavor m1.small \
+    --network private-net \
+    --key-name default-key \
+    --user-data web-server.yaml \
+    my-web-server
+```
+
+> **PRA** : Ces scripts permettent de télécharger automatiquement les images cloud officielles et de générer des fichiers cloud-config standardisés pour différents cas d'usage (web, docker, k8s).
+
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez télécharger et uploader des images cloud officielles vers Glance
+- [ ] Comprenez l'architecture et le fonctionnement de cloud-init
+- [ ] Maîtrisez la syntaxe cloud-config YAML et les directives courantes (users, packages, write_files, runcmd)
+- [ ] Avez créé et testé au moins 3 configurations cloud-init différentes
+- [ ] Savez debugger cloud-init en consultant les logs et analyser les erreurs
+
 ---
 
 **Prochaine étape** : [[openstack-learning/03-utilisation/03-07-creation-images-custom]]

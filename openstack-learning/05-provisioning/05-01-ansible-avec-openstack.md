@@ -477,6 +477,144 @@ ntp_servers:
 - [OpenStack SDK for Python](https://docs.openstack.org/openstacksdk/latest/)
 - [Ansible Best Practices](https://docs.ansible.com/ansible/latest/tips_tricks/index.html)
 
+## Automatisation
+
+### Playbook Ansible Complet
+
+```yaml
+---
+# playbooks/provision-and-configure.yml
+- name: Provision OpenStack infrastructure
+  hosts: localhost
+  gather_facts: false
+  vars:
+    cloud_name: mycloud
+    project_name: demo-app
+    ssh_key_file: ~/.ssh/id_rsa.pub
+
+  tasks:
+    # Security Group
+    - name: Create security group
+      openstack.cloud.security_group:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-sg"
+        description: "Security group for {{ project_name }}"
+
+    - name: Add SSH rule
+      openstack.cloud.security_group_rule:
+        cloud: "{{ cloud_name }}"
+        security_group: "{{ project_name }}-sg"
+        protocol: tcp
+        port_range_min: 22
+        port_range_max: 22
+        remote_ip_prefix: 0.0.0.0/0
+
+    - name: Add HTTP/HTTPS rules
+      openstack.cloud.security_group_rule:
+        cloud: "{{ cloud_name }}"
+        security_group: "{{ project_name }}-sg"
+        protocol: tcp
+        port_range_min: "{{ item }}"
+        port_range_max: "{{ item }}"
+        remote_ip_prefix: 0.0.0.0/0
+      loop: [80, 443]
+
+    # Keypair
+    - name: Create keypair
+      openstack.cloud.keypair:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-key"
+        public_key_file: "{{ ssh_key_file }}"
+
+    # Instances
+    - name: Create web servers
+      openstack.cloud.server:
+        cloud: "{{ cloud_name }}"
+        name: "{{ project_name }}-web-{{ item }}"
+        image: ubuntu-22.04
+        flavor: m1.small
+        key_name: "{{ project_name }}-key"
+        security_groups:
+          - default
+          - "{{ project_name }}-sg"
+        network: private-net
+        auto_ip: true
+        wait: true
+        meta:
+          role: webserver
+          environment: production
+          project: "{{ project_name }}"
+      loop: [1, 2, 3]
+      register: web_servers
+
+    - name: Wait for SSH on all servers
+      wait_for:
+        host: "{{ item.server.public_v4 }}"
+        port: 22
+        delay: 10
+        timeout: 300
+      loop: "{{ web_servers.results }}"
+
+- name: Configure web servers
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Wait for cloud-init to complete
+      wait_for:
+        path: /var/lib/cloud/instance/boot-finished
+        timeout: 600
+
+    - name: Update apt cache
+      apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+  tasks:
+    - name: Install packages
+      apt:
+        name:
+          - nginx
+          - docker.io
+          - docker-compose
+          - certbot
+          - python3-certbot-nginx
+        state: present
+
+    - name: Start and enable services
+      systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop:
+        - nginx
+        - docker
+
+    - name: Add ubuntu user to docker group
+      user:
+        name: ubuntu
+        groups: docker
+        append: true
+
+    - name: Configure Nginx
+      template:
+        src: templates/nginx-default.conf.j2
+        dest: /etc/nginx/sites-available/default
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload Nginx
+
+  handlers:
+    - name: Reload Nginx
+      systemd:
+        name: nginx
+        state: reloaded
+```
+
+> **PRA** : Ce playbook permet de provisionner et configurer une infrastructure web complète (security groups, instances, Nginx) de manière reproductible et idempotente.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

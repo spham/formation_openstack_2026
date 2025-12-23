@@ -286,6 +286,166 @@ resource "openstack_blockstorage_volume_v3" "critical" {
 | "Snapshot not found" | Snapshot supprimé | Vérifier l'existence |
 | "Volume still creating" | Timeout | Augmenter timeout ou attendre |
 
+## Ressources
+
+- [openstack_blockstorage_volume_v3](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/blockstorage_volume_v3)
+- [openstack_blockstorage_snapshot_v3](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/blockstorage_snapshot_v3)
+
+## Automatisation
+
+### Module Volumes Cinder
+
+```hcl
+# modules/storage/main.tf
+terraform {
+  required_providers {
+    openstack = {
+      source  = "terraform-provider-openstack/openstack"
+      version = "~> 1.54.0"
+    }
+  }
+}
+
+# Volumes
+resource "openstack_blockstorage_volume_v3" "volumes" {
+  for_each = var.volumes
+
+  name        = "${var.name_prefix}-${each.key}"
+  description = each.value.description
+  size        = each.value.size
+  volume_type = each.value.volume_type
+
+  # Si depuis une image
+  image_id = lookup(each.value, "image_id", null)
+
+  # Si depuis un snapshot
+  snapshot_id = lookup(each.value, "snapshot_id", null)
+
+  # Metadata
+  metadata = merge(
+    {
+      managed_by = "terraform"
+      volume_name = each.key
+    },
+    lookup(each.value, "metadata", {})
+  )
+}
+
+# Attachement aux instances
+resource "openstack_compute_volume_attach_v2" "attachments" {
+  for_each = var.attach_to_instance_id != "" ? var.volumes : {}
+
+  instance_id = var.attach_to_instance_id
+  volume_id   = openstack_blockstorage_volume_v3.volumes[each.key].id
+}
+
+# Snapshots
+resource "openstack_blockstorage_snapshot_v3" "snapshots" {
+  for_each = var.create_snapshots ? var.volumes : {}
+
+  name        = "${var.name_prefix}-${each.key}-snapshot"
+  description = "Snapshot automatique de ${each.key}"
+  volume_id   = openstack_blockstorage_volume_v3.volumes[each.key].id
+  force       = true
+
+  metadata = {
+    created_by = "terraform"
+    volume     = each.key
+  }
+}
+
+# modules/storage/variables.tf
+variable "name_prefix" {
+  description = "Préfixe pour les noms de volumes"
+  type        = string
+}
+
+variable "volumes" {
+  description = "Configuration des volumes à créer"
+  type = map(object({
+    size        = number
+    description = string
+    volume_type = string
+    image_id    = optional(string)
+    snapshot_id = optional(string)
+    metadata    = optional(map(string))
+  }))
+  default = {}
+}
+
+variable "attach_to_instance_id" {
+  description = "ID de l'instance pour attachement automatique"
+  type        = string
+  default     = ""
+}
+
+variable "create_snapshots" {
+  description = "Créer des snapshots pour tous les volumes"
+  type        = bool
+  default     = false
+}
+
+# modules/storage/outputs.tf
+output "volume_ids" {
+  description = "IDs des volumes créés"
+  value = {
+    for k, v in openstack_blockstorage_volume_v3.volumes : k => v.id
+  }
+}
+
+output "volume_attachments" {
+  description = "Informations d'attachement"
+  value = {
+    for k, v in openstack_compute_volume_attach_v2.attachments : k => {
+      volume_id = v.volume_id
+      device    = v.device
+    }
+  }
+}
+
+output "snapshot_ids" {
+  description = "IDs des snapshots créés"
+  value = {
+    for k, v in openstack_blockstorage_snapshot_v3.snapshots : k => v.id
+  }
+}
+
+# Exemple d'utilisation
+# main.tf
+module "storage" {
+  source = "./modules/storage"
+
+  name_prefix = "myapp"
+
+  volumes = {
+    data = {
+      size        = 100
+      description = "Volume de données"
+      volume_type = "standard"
+    }
+    logs = {
+      size        = 50
+      description = "Volume de logs"
+      volume_type = "standard"
+    }
+    backup = {
+      size        = 200
+      description = "Volume de backup"
+      volume_type = "ssd"
+    }
+  }
+
+  attach_to_instance_id = openstack_compute_instance_v2.app.id
+  create_snapshots      = true
+}
+
+output "storage_volumes" {
+  value = module.storage.volume_ids
+}
+```
+
+> **PRA** : Ce module Terraform permet de recréer des volumes Cinder de manière reproductible avec support pour création depuis image/snapshot, attachement automatique aux instances, et création de snapshots pour backup.
+
 ## Checkpoint
 
 - [ ] J'ai créé des volumes Cinder avec Terraform
@@ -293,11 +453,6 @@ resource "openstack_blockstorage_volume_v3" "critical" {
 - [ ] J'ai testé la création de snapshots de volumes
 - [ ] Je comprends la configuration boot from volume avec block_device
 - [ ] Je sais gérer des volumes multiples avec for_each et les monter via user_data
-
-## Ressources
-
-- [openstack_blockstorage_volume_v3](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/blockstorage_volume_v3)
-- [openstack_blockstorage_snapshot_v3](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/blockstorage_snapshot_v3)
 
 ---
 

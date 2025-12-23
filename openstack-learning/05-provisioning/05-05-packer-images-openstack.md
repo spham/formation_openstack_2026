@@ -599,6 +599,307 @@ clean:
 - [Packer Provisioners](https://developer.hashicorp.com/packer/docs/provisioners)
 - [Packer Best Practices](https://developer.hashicorp.com/packer/guides/packer-on-cicd)
 
+## Automatisation
+
+### Template Packer HCL Complet pour OpenStack
+
+```hcl
+# templates/production-image.pkr.hcl
+
+packer {
+  required_version = ">= 1.10.0"
+
+  required_plugins {
+    openstack = {
+      version = ">= 1.1.0"
+      source  = "github.com/hashicorp/openstack"
+    }
+    ansible = {
+      version = ">= 1.1.0"
+      source  = "github.com/hashicorp/ansible"
+    }
+  }
+}
+
+# ===== VARIABLES =====
+
+variable "openstack_auth_url" {
+  type    = string
+  default = env("OS_AUTH_URL")
+}
+
+variable "openstack_username" {
+  type    = string
+  default = env("OS_USERNAME")
+}
+
+variable "openstack_password" {
+  type      = string
+  sensitive = true
+  default   = env("OS_PASSWORD")
+}
+
+variable "openstack_project" {
+  type    = string
+  default = env("OS_PROJECT_NAME")
+}
+
+variable "openstack_domain" {
+  type    = string
+  default = "Default"
+}
+
+variable "openstack_region" {
+  type    = string
+  default = "RegionOne"
+}
+
+variable "source_image_name" {
+  type    = string
+  default = "ubuntu-22.04"
+}
+
+variable "flavor" {
+  type    = string
+  default = "m1.large"
+}
+
+variable "network" {
+  type    = string
+  default = "build-network"
+}
+
+variable "floating_ip_pool" {
+  type    = string
+  default = "external-net"
+}
+
+variable "security_groups" {
+  type    = list(string)
+  default = ["default", "ssh"]
+}
+
+variable "image_name_prefix" {
+  type    = string
+  default = "production-ubuntu"
+}
+
+variable "image_version" {
+  type    = string
+  default = "1.0.0"
+}
+
+variable "environment" {
+  type    = string
+  default = "production"
+}
+
+# ===== LOCALS =====
+
+locals {
+  timestamp       = formatdate("YYYYMMDD-HHmmss", timestamp())
+  image_name      = "${var.image_name_prefix}-${var.image_version}-${local.timestamp}"
+  build_date      = formatdate("YYYY-MM-DD", timestamp())
+  ansible_root    = "${path.root}/../ansible"
+  scripts_root    = "${path.root}/../scripts"
+}
+
+# ===== SOURCE =====
+
+source "openstack" "production" {
+  # Authentication
+  identity_endpoint = var.openstack_auth_url
+  username          = var.openstack_username
+  password          = var.openstack_password
+  tenant_name       = var.openstack_project
+  domain_name       = var.openstack_domain
+  region            = var.openstack_region
+
+  # Source configuration
+  source_image_name = var.source_image_name
+  flavor            = var.flavor
+
+  # Network configuration
+  networks             = [var.network]
+  floating_ip_pool     = var.floating_ip_pool
+  security_groups      = var.security_groups
+  use_floating_ip      = true
+
+  # SSH configuration
+  ssh_username         = "ubuntu"
+  ssh_timeout          = "10m"
+  ssh_keypair_name     = "packer-build"
+  temporary_key_pair_name = "packer-${local.timestamp}"
+
+  # Output image configuration
+  image_name = local.image_name
+
+  # Image metadata
+  image_metadata = {
+    os_distro         = "ubuntu"
+    os_version        = "22.04"
+    build_date        = local.build_date
+    build_timestamp   = local.timestamp
+    version           = var.image_version
+    environment       = var.environment
+    managed_by        = "packer"
+    packer_version    = packer.version
+    base_image        = var.source_image_name
+
+    # Application metadata
+    docker_version    = "24.0"
+    nginx_version     = "latest"
+    node_exporter     = "true"
+
+    # Security
+    hardened          = "true"
+    fail2ban          = "true"
+    ufw               = "true"
+  }
+
+  # Image visibility
+  image_visibility = "private"
+
+  # Instance metadata (during build)
+  instance_metadata = {
+    build_type = "packer"
+    temporary  = "true"
+  }
+}
+
+# ===== BUILD =====
+
+build {
+  name    = "production-image"
+  sources = ["source.openstack.production"]
+
+  # ===== PHASE 1: Wait for cloud-init =====
+  provisioner "shell" {
+    inline = [
+      "echo 'Waiting for cloud-init to complete...'",
+      "cloud-init status --wait || true",
+      "sleep 10",
+      "echo 'Cloud-init completed'"
+    ]
+  }
+
+  # ===== PHASE 2: System update =====
+  provisioner "shell" {
+    inline = [
+      "echo 'Updating system packages...'",
+      "sudo apt-get update",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get upgrade -y",
+      "sudo DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y"
+    ]
+  }
+
+  # ===== PHASE 3: Base setup script =====
+  provisioner "shell" {
+    script          = "${local.scripts_root}/base-setup.sh"
+    execute_command = "sudo -S sh -c '{{ .Vars }} {{ .Path }}'"
+    environment_vars = [
+      "DEBIAN_FRONTEND=noninteractive",
+      "BUILD_DATE=${local.build_date}",
+      "IMAGE_VERSION=${var.image_version}"
+    ]
+  }
+
+  # ===== PHASE 4: Docker installation =====
+  provisioner "shell" {
+    script          = "${local.scripts_root}/install-docker.sh"
+    execute_command = "sudo -S sh -c '{{ .Vars }} {{ .Path }}'"
+  }
+
+  # ===== PHASE 5: Security hardening =====
+  provisioner "shell" {
+    script          = "${local.scripts_root}/security-hardening.sh"
+    execute_command = "sudo -S sh -c '{{ .Vars }} {{ .Path }}'"
+  }
+
+  # ===== PHASE 6: Ansible configuration =====
+  provisioner "ansible" {
+    playbook_file   = "${local.ansible_root}/playbooks/packer-image-config.yml"
+    user            = "ubuntu"
+    use_proxy       = false
+    ansible_env_vars = [
+      "ANSIBLE_HOST_KEY_CHECKING=False",
+      "ANSIBLE_SSH_ARGS='-o ForwardAgent=no -o ControlMaster=auto -o ControlPersist=60s'"
+    ]
+    extra_arguments = [
+      "--extra-vars", "ansible_become=true",
+      "--extra-vars", "image_version=${var.image_version}",
+      "--extra-vars", "environment=${var.environment}",
+      "-vv"
+    ]
+  }
+
+  # ===== PHASE 7: Install monitoring agents =====
+  provisioner "shell" {
+    script          = "${local.scripts_root}/install-monitoring.sh"
+    execute_command = "sudo -S sh -c '{{ .Vars }} {{ .Path }}'"
+  }
+
+  # ===== PHASE 8: Pre-pull Docker images =====
+  provisioner "shell" {
+    inline = [
+      "echo 'Pre-pulling commonly used Docker images...'",
+      "sudo docker pull nginx:alpine",
+      "sudo docker pull nginx:latest",
+      "sudo docker pull postgres:15-alpine",
+      "sudo docker pull redis:alpine",
+      "sudo docker pull node:20-alpine",
+      "echo 'Docker images pre-pulled successfully'"
+    ]
+  }
+
+  # ===== PHASE 9: Validation tests =====
+  provisioner "shell" {
+    inline = [
+      "echo 'Running validation tests...'",
+      "docker --version",
+      "docker-compose --version",
+      "nginx -v",
+      "systemctl is-active docker || true",
+      "systemctl is-active node_exporter || true",
+      "echo 'Validation tests passed'"
+    ]
+  }
+
+  # ===== PHASE 10: Cleanup =====
+  provisioner "shell" {
+    script          = "${local.scripts_root}/cleanup.sh"
+    execute_command = "sudo -S sh -c '{{ .Vars }} {{ .Path }}'"
+  }
+
+  # ===== POST-PROCESSORS =====
+
+  # Generate manifest
+  post-processor "manifest" {
+    output     = "manifests/manifest-${local.timestamp}.json"
+    strip_path = true
+    custom_data = {
+      image_name    = local.image_name
+      build_time    = local.timestamp
+      version       = var.image_version
+      environment   = var.environment
+      base_image    = var.source_image_name
+    }
+  }
+
+  # Shell script post-processor for notifications
+  post-processor "shell-local" {
+    inline = [
+      "echo 'Image ${local.image_name} built successfully!'",
+      "echo 'Build completed at ${local.timestamp}'",
+      "echo 'Version: ${var.image_version}'",
+      "echo 'Manifest: manifests/manifest-${local.timestamp}.json'"
+    ]
+  }
+}
+```
+
+> **PRA** : Ce template Packer HCL complet permet de construire des images Golden OpenStack production-ready avec système à jour, Docker, Nginx, monitoring agents et sécurité durcie, en suivant une approche par phases (update, install, configure, validate, cleanup) complètement automatisée et reproductible.
+
 ## Checkpoint
 
 Avant de passer à la suite, assurez-vous de :

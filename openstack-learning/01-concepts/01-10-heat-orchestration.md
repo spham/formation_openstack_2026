@@ -461,6 +461,98 @@ enable_heat: "no"
 - [Resource Types Reference](https://docs.openstack.org/heat/latest/template_guide/openstack.html)
 - [Heat vs Terraform Discussion](https://superuser.openstack.org/articles/openstack-orchestration-in-depth-part-1-introduction-to-heat/)
 
+## Automatisation
+
+### Script de vérification Heat
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Heat (Orchestration)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier si Heat est activé
+echo ""
+echo "1. Vérification du service Heat:"
+HEAT_ENABLED=$(openstack service list -f value -c Name | grep -c "heat" || echo "0")
+
+if [ "$HEAT_ENABLED" -eq 0 ]; then
+  echo "⚠ Heat n'est pas activé dans ce déploiement"
+  echo "  Pour activer Heat: enable_heat: \"yes\" dans /etc/kolla/globals.yml"
+  exit 0
+fi
+
+echo "✓ Service Heat activé"
+
+# Lister les stacks
+echo ""
+echo "2. Stacks Heat déployées:"
+STACK_COUNT=$(openstack stack list -f value 2>/dev/null | wc -l)
+echo "✓ ${STACK_COUNT} stack(s)"
+
+if [ "$STACK_COUNT" -gt 0 ]; then
+  openstack stack list -f table
+
+  # Détails des stacks
+  echo ""
+  echo "3. État des stacks:"
+  for stack_id in $(openstack stack list -f value -c ID 2>/dev/null); do
+    stack_name=$(openstack stack show "$stack_id" -f value -c stack_name 2>/dev/null)
+    stack_status=$(openstack stack show "$stack_id" -f value -c stack_status 2>/dev/null)
+    echo "  - $stack_name: $stack_status"
+  done
+fi
+
+# Lister les types de ressources disponibles
+echo ""
+echo "4. Types de ressources Heat disponibles:"
+RESOURCE_TYPES=$(openstack orchestration resource type list -f value 2>/dev/null | wc -l)
+echo "✓ ${RESOURCE_TYPES} types de ressources disponibles"
+
+# Exemples de types courants
+echo ""
+echo "5. Vérification de quelques types importants:"
+for rtype in "OS::Nova::Server" "OS::Neutron::Net" "OS::Cinder::Volume"; do
+  if openstack orchestration resource type show "$rtype" &>/dev/null; then
+    echo "  ✓ $rtype disponible"
+  else
+    echo "  ✗ $rtype non disponible"
+  fi
+done
+
+# Test de validation d'un template simple
+echo ""
+echo "6. Test de validation d'un template minimal:"
+
+cat > /tmp/test-heat-template.yaml <<'EOF'
+heat_template_version: wallaby
+description: Template de test minimal
+parameters:
+  test_param:
+    type: string
+    default: test
+resources: {}
+outputs: {}
+EOF
+
+if openstack orchestration template validate -t /tmp/test-heat-template.yaml &>/dev/null; then
+  echo "✓ Validation de template fonctionnelle"
+  rm -f /tmp/test-heat-template.yaml
+else
+  echo "⚠ Erreur de validation de template"
+fi
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Heat: ${STACK_COUNT} stack(s), ${RESOURCE_TYPES} types de ressources"
+```
+
+> **Note** : Ce script vérifie si Heat est activé, liste les stacks déployées et valide qu'un template minimal peut être parsé correctement.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

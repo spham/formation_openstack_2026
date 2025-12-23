@@ -501,6 +501,224 @@ graph TD
 - [CIS OpenStack Benchmark](https://www.cisecurity.org/benchmark/openstack)
 - [OWASP Cloud Security](https://owasp.org/www-project-cloud-security/)
 
+## Automatisation
+
+### Playbook Ansible - Hardening Sécurité
+
+```yaml
+---
+# security-hardening.yml - Playbook de hardening sécurité OpenStack
+
+- name: OpenStack Security Hardening
+  hosts: all
+  become: yes
+  vars:
+    enable_firewall: true
+    enable_selinux: false  # Incompatible avec certains containers
+    enable_fail2ban: true
+
+  tasks:
+    - name: Mise à jour système
+      apt:
+        update_cache: yes
+        upgrade: dist
+        autoremove: yes
+        autoclean: yes
+
+    - name: Installation des outils de sécurité
+      apt:
+        name:
+          - fail2ban
+          - aide
+          - auditd
+          - ufw
+          - unattended-upgrades
+        state: present
+
+    - name: Configuration sysctl sécurité
+      sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        state: present
+        reload: yes
+      loop:
+        - { key: 'net.ipv4.tcp_syncookies', value: '1' }
+        - { key: 'net.ipv4.conf.all.accept_redirects', value: '0' }
+        - { key: 'net.ipv4.conf.default.accept_redirects', value: '0' }
+        - { key: 'net.ipv4.conf.all.accept_source_route', value: '0' }
+        - { key: 'net.ipv4.conf.default.accept_source_route', value: '0' }
+        - { key: 'net.ipv4.icmp_echo_ignore_broadcasts', value: '1' }
+        - { key: 'net.ipv4.conf.all.rp_filter', value: '1' }
+        - { key: 'kernel.randomize_va_space', value: '2' }
+        - { key: 'fs.suid_dumpable', value: '0' }
+
+    - name: Configuration SSH hardening
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "{{ item.regexp }}"
+        line: "{{ item.line }}"
+        state: present
+      loop:
+        - { regexp: '^PermitRootLogin', line: 'PermitRootLogin no' }
+        - { regexp: '^PasswordAuthentication', line: 'PasswordAuthentication no' }
+        - { regexp: '^PubkeyAuthentication', line: 'PubkeyAuthentication yes' }
+        - { regexp: '^Protocol', line: 'Protocol 2' }
+        - { regexp: '^ClientAliveInterval', line: 'ClientAliveInterval 300' }
+        - { regexp: '^ClientAliveCountMax', line: 'ClientAliveCountMax 2' }
+      notify: restart sshd
+
+    - name: Désactiver les services inutiles
+      systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: no
+      loop:
+        - avahi-daemon
+        - cups
+      ignore_errors: yes
+
+    - name: Configuration fail2ban
+      copy:
+        dest: /etc/fail2ban/jail.local
+        content: |
+          [DEFAULT]
+          bantime = 3600
+          findtime = 600
+          maxretry = 3
+
+          [sshd]
+          enabled = true
+          port = 22
+          logpath = /var/log/auth.log
+
+          [keystone-auth]
+          enabled = true
+          filter = keystone
+          port = 5000
+          logpath = /var/log/kolla/keystone/keystone.log
+          maxretry = 5
+      when: enable_fail2ban
+
+    - name: Créer filtre fail2ban pour Keystone
+      copy:
+        dest: /etc/fail2ban/filter.d/keystone.conf
+        content: |
+          [Definition]
+          failregex = .*Authorization failed.*from <HOST>
+                      .*Invalid user.*from <HOST>
+      when: enable_fail2ban
+
+    - name: Démarrer fail2ban
+      systemd:
+        name: fail2ban
+        state: started
+        enabled: yes
+      when: enable_fail2ban
+
+    - name: Configuration UFW (firewall)
+      block:
+        - name: Autoriser SSH
+          ufw:
+            rule: allow
+            port: '22'
+            proto: tcp
+
+        - name: Autoriser APIs OpenStack (controllers only)
+          ufw:
+            rule: allow
+            port: "{{ item }}"
+            proto: tcp
+          loop:
+            - '5000'   # Keystone
+            - '8774'   # Nova
+            - '9292'   # Glance
+            - '9696'   # Neutron
+            - '8776'   # Cinder
+          when: "'control' in group_names"
+
+        - name: Activer UFW
+          ufw:
+            state: enabled
+            policy: deny
+      when: enable_firewall
+
+    - name: Configuration mises à jour automatiques
+      copy:
+        dest: /etc/apt/apt.conf.d/50unattended-upgrades
+        content: |
+          Unattended-Upgrade::Allowed-Origins {
+              "${distro_id}:${distro_codename}-security";
+          };
+          Unattended-Upgrade::AutoFixInterruptedDpkg "true";
+          Unattended-Upgrade::Remove-Unused-Dependencies "true";
+
+    - name: Permissions fichiers sensibles
+      file:
+        path: "{{ item }}"
+        mode: '0600'
+        owner: root
+        group: root
+      loop:
+        - /etc/kolla/passwords.yml
+        - /etc/kolla/admin-openrc.sh
+      ignore_errors: yes
+
+    - name: Audit des permissions
+      command: find /etc/kolla -type f -perm /go+w
+      register: world_writable
+      changed_when: false
+
+    - name: Avertissement fichiers world-writable
+      debug:
+        msg: "WARNING: World-writable files found: {{ world_writable.stdout_lines }}"
+      when: world_writable.stdout_lines | length > 0
+
+  handlers:
+    - name: restart sshd
+      systemd:
+        name: sshd
+        state: restarted
+
+- name: OpenStack Security Policies
+  hosts: localhost
+  tasks:
+    - name: Vérifier les security groups par défaut
+      shell: |
+        source /etc/kolla/admin-openrc.sh
+        openstack security group rule list default -f json
+      register: default_sg
+
+    - name: Avertissement si default SG trop permissif
+      debug:
+        msg: "WARNING: Default security group allows all traffic. Review and restrict."
+      when: "'0.0.0.0/0' in default_sg.stdout"
+
+    - name: Forcer l'expiration des tokens Keystone
+      shell: |
+        docker exec keystone crudini --set /etc/keystone/keystone.conf token expiration 3600
+        docker restart keystone
+      when: false  # Désactivé par défaut, activer si nécessaire
+```
+
+```bash
+#!/bin/bash
+# Wrapper pour exécuter le playbook de hardening
+
+ansible-playbook /opt/playbooks/security-hardening.yml \
+    -i /etc/kolla/inventory \
+    -v \
+    --extra-vars "enable_firewall=true enable_fail2ban=true"
+
+echo "Security hardening completed!"
+echo "Next steps:"
+echo "  1. Review UFW rules: ufw status"
+echo "  2. Review fail2ban status: fail2ban-client status"
+echo "  3. Test SSH access before closing current session"
+echo "  4. Review security group policies in OpenStack"
+```
+
+> **PRA** : Ce playbook automatise le hardening sécurité sur tous les nœuds OpenStack : SSH, firewall, fail2ban, sysctl, et permissions. Il permet de renforcer rapidement la sécurité après un déploiement ou lors d'un audit.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-10-disaster-recovery]]

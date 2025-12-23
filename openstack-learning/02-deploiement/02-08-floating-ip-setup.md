@@ -353,6 +353,192 @@ sudo ip netns exec $ROUTER_NS ip route
 sudo ip netns exec $ROUTER_NS ping <floating-ip>
 ```
 
+## Ressources
+
+- [Neutron Floating IPs](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html#floating-ips)
+- [Hetzner Failover IPs](https://docs.hetzner.com/robot/dedicated-server/ip/failover/)
+- [OpenStack Networking Debug](https://docs.openstack.org/neutron/latest/admin/intro-network-troubleshoot.html)
+
+## Automatisation
+
+### Script de Création Pool Floating IPs
+
+```bash
+#!/bin/bash
+# setup-floating-ip-pool.sh
+set -euo pipefail
+
+# Variables - À ADAPTER selon vos IPs Hetzner
+EXT_NET_CIDR="${EXT_NET_CIDR:-203.0.113.0/24}"
+EXT_NET_GATEWAY="${EXT_NET_GATEWAY:-203.0.113.1}"
+FLOAT_IP_START="${FLOAT_IP_START:-203.0.113.100}"
+FLOAT_IP_END="${FLOAT_IP_END:-203.0.113.110}"
+
+source /etc/kolla/admin-openrc.sh
+
+echo "=== Configuration du Pool de Floating IPs ==="
+echo "CIDR: $EXT_NET_CIDR"
+echo "Gateway: $EXT_NET_GATEWAY"
+echo "Pool: $FLOAT_IP_START - $FLOAT_IP_END"
+echo ""
+
+# Vérifier si le réseau externe existe
+if openstack network show external-net &>/dev/null; then
+    echo "✅ Réseau externe existe déjà"
+
+    # Mettre à jour le pool si nécessaire
+    SUBNET_ID=$(openstack subnet show external-subnet -f value -c id 2>/dev/null || echo "")
+
+    if [ -n "$SUBNET_ID" ]; then
+        echo "⚠️  Subnet externe existe, mise à jour du pool..."
+        openstack subnet set external-subnet \
+            --allocation-pool "start=$FLOAT_IP_START,end=$FLOAT_IP_END"
+    else
+        echo "❌ Subnet externe manquant, création..."
+        openstack subnet create \
+            --network external-net \
+            --subnet-range "$EXT_NET_CIDR" \
+            --gateway "$EXT_NET_GATEWAY" \
+            --allocation-pool "start=$FLOAT_IP_START,end=$FLOAT_IP_END" \
+            --no-dhcp \
+            external-subnet
+    fi
+else
+    echo "[1/2] Création du réseau externe..."
+    openstack network create \
+        --provider-network-type flat \
+        --provider-physical-network physnet1 \
+        --external \
+        --share \
+        external-net
+
+    echo "[2/2] Création du subnet avec pool..."
+    openstack subnet create \
+        --network external-net \
+        --subnet-range "$EXT_NET_CIDR" \
+        --gateway "$EXT_NET_GATEWAY" \
+        --allocation-pool "start=$FLOAT_IP_START,end=$FLOAT_IP_END" \
+        --no-dhcp \
+        external-subnet
+fi
+
+# Vérifier le pool
+echo ""
+echo "=== Pool configuré ==="
+openstack subnet show external-subnet -c allocation_pools -c gateway_ip -c cidr
+
+# Vérifier le routeur
+ROUTER_ID=$(openstack router list -f value -c ID | head -1)
+if [ -n "$ROUTER_ID" ]; then
+    echo ""
+    echo "=== Configuration du routeur ==="
+    ROUTER_NAME=$(openstack router show "$ROUTER_ID" -f value -c name)
+
+    # S'assurer que le routeur a une gateway externe
+    openstack router set --external-gateway external-net "$ROUTER_NAME" 2>/dev/null || \
+        echo "⚠️  Gateway externe déjà configurée"
+
+    openstack router show "$ROUTER_NAME" -c external_gateway_info
+fi
+
+# Stats
+TOTAL_IPS=$(( $(echo "$FLOAT_IP_END" | awk -F. '{print $4}') - $(echo "$FLOAT_IP_START" | awk -F. '{print $4}') + 1 ))
+USED_IPS=$(openstack floating ip list -f value | wc -l)
+AVAILABLE=$((TOTAL_IPS - USED_IPS))
+
+echo ""
+echo "=== Statistiques Floating IPs ==="
+echo "Total IPs dans le pool: $TOTAL_IPS"
+echo "IPs utilisées: $USED_IPS"
+echo "IPs disponibles: $AVAILABLE"
+```
+
+> **PRA** : Ce script configure ou met à jour automatiquement le pool de floating IPs.
+
+### Test de Floating IP
+
+```bash
+#!/bin/bash
+# test-floating-ip.sh
+set -euo pipefail
+
+INSTANCE_NAME="${1:-test-float}"
+IMAGE="${2:-cirros-0.6.2}"
+FLAVOR="${3:-m1.tiny}"
+
+source /etc/kolla/admin-openrc.sh
+
+echo "=== Test Floating IP ==="
+
+# Cleanup fonction
+cleanup() {
+    echo "[Cleanup]"
+    openstack server delete "$INSTANCE_NAME" --wait 2>/dev/null || true
+    if [ -n "${FLOAT_IP:-}" ]; then
+        openstack floating ip delete "$FLOAT_IP" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+# 1. Créer instance
+echo "[1/4] Création de l'instance $INSTANCE_NAME..."
+openstack server create \
+    --image "$IMAGE" \
+    --flavor "$FLAVOR" \
+    --network private-net \
+    --security-group default \
+    --wait \
+    "$INSTANCE_NAME"
+
+STATUS=$(openstack server show "$INSTANCE_NAME" -f value -c status)
+if [ "$STATUS" != "ACTIVE" ]; then
+    echo "❌ Instance en état $STATUS"
+    exit 1
+fi
+
+FIXED_IP=$(openstack server show "$INSTANCE_NAME" -f value -c addresses | cut -d= -f2)
+echo "Instance ACTIVE avec IP fixe: $FIXED_IP"
+
+# 2. Créer floating IP
+echo "[2/4] Création de la floating IP..."
+FLOAT_IP=$(openstack floating ip create external-net -f value -c floating_ip_address)
+echo "Floating IP créée: $FLOAT_IP"
+
+# 3. Associer
+echo "[3/4] Association à l'instance..."
+openstack server add floating ip "$INSTANCE_NAME" "$FLOAT_IP"
+sleep 5
+
+# 4. Tests
+echo "[4/4] Tests de connectivité..."
+
+# Ping
+echo -n "Test ping: "
+if ping -c 3 -W 5 "$FLOAT_IP" &>/dev/null; then
+    echo "✅ Réussi"
+else
+    echo "❌ Échoué"
+fi
+
+# Vérifier NAT dans routeur
+ROUTER_NS=$(ip netns list | grep qrouter | head -1 | awk '{print $1}')
+if [ -n "$ROUTER_NS" ]; then
+    echo ""
+    echo "Règles NAT pour $FLOAT_IP:"
+    ip netns exec "$ROUTER_NS" iptables -t nat -L -n | grep "$FLOAT_IP" || echo "Aucune règle trouvée"
+fi
+
+echo ""
+echo "=== Test terminé ==="
+echo "Instance: $INSTANCE_NAME"
+echo "IP Fixe: $FIXED_IP"
+echo "Floating IP: $FLOAT_IP"
+echo ""
+echo "Pour nettoyer manuellement:"
+echo "  openstack server delete $INSTANCE_NAME"
+echo "  openstack floating ip delete $FLOAT_IP"
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -362,12 +548,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Savez créer et associer une floating IP à une instance
 - [ ] Comprenez les règles iptables NAT dans le namespace du routeur
 - [ ] Pouvez diagnostiquer les problèmes de floating IP avec `ip netns exec`
-
-## Ressources
-
-- [Neutron Floating IPs](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html#floating-ips)
-- [Hetzner Failover IPs](https://docs.hetzner.com/robot/dedicated-server/ip/failover/)
-- [OpenStack Networking Debug](https://docs.openstack.org/neutron/latest/admin/intro-network-troubleshoot.html)
 
 ---
 

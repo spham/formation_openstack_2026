@@ -407,6 +407,173 @@ rsync -avz /opt/registry/data/ backup-server:/backups/registry/
 - [Quay.io Kolla Images](https://quay.io/organization/openstack.kolla)
 - [Registry UI](https://github.com/Joxit/docker-registry-ui)
 
+## Automatisation
+
+### Docker Compose complet pour Registry
+
+```yaml
+# /opt/registry/docker-compose.yml
+version: '3.8'
+
+services:
+  registry:
+    image: registry:2
+    container_name: registry
+    restart: always
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./data:/var/lib/registry
+      - ./config.yml:/etc/docker/registry/config.yml:ro
+    environment:
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:5000/v2/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  registry-ui:
+    image: joxit/docker-registry-ui:latest
+    container_name: registry-ui
+    restart: always
+    ports:
+      - "8080:80"
+    environment:
+      - REGISTRY_TITLE=OpenStack Kolla Registry
+      - REGISTRY_URL=http://registry:5000
+      - SINGLE_REGISTRY=true
+      - DELETE_IMAGES=true
+      - SHOW_CONTENT_DIGEST=true
+      - NGINX_PROXY_PASS_URL=http://registry:5000
+    depends_on:
+      - registry
+```
+
+### Script de synchronisation des images Kolla
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+# Variables d'environnement
+: "${OPENSTACK_VERSION:=2024.1}"
+: "${KOLLA_BASE_DISTRO:=ubuntu}"
+: "${KOLLA_BASE_TAG:=jammy}"
+: "${SOURCE_REGISTRY:=quay.io}"
+: "${LOCAL_REGISTRY:=localhost:5000}"
+
+KOLLA_TAG="${OPENSTACK_VERSION}-${KOLLA_BASE_DISTRO}-${KOLLA_BASE_TAG}"
+
+# Liste complète des images Kolla pour un déploiement all-in-one
+IMAGES=(
+  "openstack.kolla/base"
+  "openstack.kolla/cron"
+  "openstack.kolla/fluentd"
+  "openstack.kolla/kolla-toolbox"
+  "openstack.kolla/mariadb-server"
+  "openstack.kolla/mariadb-clustercheck"
+  "openstack.kolla/rabbitmq"
+  "openstack.kolla/memcached"
+  "openstack.kolla/haproxy"
+  "openstack.kolla/keepalived"
+  "openstack.kolla/keystone"
+  "openstack.kolla/keystone-fernet"
+  "openstack.kolla/keystone-ssh"
+  "openstack.kolla/glance-api"
+  "openstack.kolla/placement-api"
+  "openstack.kolla/nova-api"
+  "openstack.kolla/nova-conductor"
+  "openstack.kolla/nova-scheduler"
+  "openstack.kolla/nova-novncproxy"
+  "openstack.kolla/nova-compute"
+  "openstack.kolla/nova-libvirt"
+  "openstack.kolla/nova-ssh"
+  "openstack.kolla/neutron-server"
+  "openstack.kolla/neutron-openvswitch-agent"
+  "openstack.kolla/neutron-l3-agent"
+  "openstack.kolla/neutron-dhcp-agent"
+  "openstack.kolla/neutron-metadata-agent"
+  "openstack.kolla/openvswitch-db-server"
+  "openstack.kolla/openvswitch-vswitchd"
+  "openstack.kolla/cinder-api"
+  "openstack.kolla/cinder-scheduler"
+  "openstack.kolla/cinder-volume"
+  "openstack.kolla/cinder-backup"
+  "openstack.kolla/horizon"
+)
+
+echo "=== Synchronisation des images Kolla ==="
+echo "Version OpenStack: ${OPENSTACK_VERSION}"
+echo "Tag complet: ${KOLLA_TAG}"
+echo "Source: ${SOURCE_REGISTRY}"
+echo "Destination: ${LOCAL_REGISTRY}"
+echo "Nombre d'images: ${#IMAGES[@]}"
+echo ""
+
+SUCCESS_COUNT=0
+FAILED_IMAGES=()
+
+for image in "${IMAGES[@]}"; do
+  source_image="${SOURCE_REGISTRY}/${image}:${KOLLA_TAG}"
+  image_name=$(basename "${image}")
+  dest_image="${LOCAL_REGISTRY}/kolla/${image_name}:${KOLLA_TAG}"
+
+  echo ">>> [$(date +%H:%M:%S)] Traitement: ${image_name}"
+
+  # Pull depuis quay.io avec retry
+  RETRY=0
+  MAX_RETRY=3
+  while [ ${RETRY} -lt ${MAX_RETRY} ]; do
+    if docker pull "${source_image}"; then
+      break
+    fi
+    RETRY=$((RETRY + 1))
+    echo "Échec pull, tentative ${RETRY}/${MAX_RETRY}..."
+    sleep 5
+  done
+
+  if [ ${RETRY} -eq ${MAX_RETRY} ]; then
+    echo "ERREUR: Impossible de pull ${source_image}"
+    FAILED_IMAGES+=("${image_name}")
+    continue
+  fi
+
+  # Tag pour le registry local
+  docker tag "${source_image}" "${dest_image}"
+
+  # Push vers le registry local
+  if docker push "${dest_image}"; then
+    echo "OK: ${image_name} synchronisé"
+    SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+
+    # Nettoyer l'image source pour économiser l'espace
+    docker rmi "${source_image}" 2>/dev/null || true
+  else
+    echo "ERREUR: Impossible de push ${dest_image}"
+    FAILED_IMAGES+=("${image_name}")
+  fi
+
+  echo ""
+done
+
+echo "=== Résumé de synchronisation ==="
+echo "Images réussies: ${SUCCESS_COUNT}/${#IMAGES[@]}"
+if [ ${#FAILED_IMAGES[@]} -gt 0 ]; then
+  echo "Images échouées: ${#FAILED_IMAGES[@]}"
+  printf '  - %s\n' "${FAILED_IMAGES[@]}"
+fi
+
+echo ""
+echo "=== Catalogue du registry local ==="
+curl -s "http://${LOCAL_REGISTRY}/v2/_catalog" | jq -r '.repositories[]' | sort
+
+echo ""
+echo "Synchronisation terminée!"
+```
+
+> **PRA** : Ce docker-compose et script peuvent être exécutés pour déployer un registry local et synchroniser automatiquement toutes les images Kolla nécessaires. Idempotent avec retry automatique et nettoyage des images source.
+
 ## Checkpoint
 
 - [ ] Je sais déployer un registry Docker local avec docker-compose

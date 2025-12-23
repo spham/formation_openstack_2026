@@ -396,6 +396,74 @@ docker logs neutron_dhcp_agent
 - [Open vSwitch](https://www.openvswitch.org/)
 - [Network Troubleshooting](https://docs.openstack.org/neutron/latest/admin/intro-basic-networking.html)
 
+## Automatisation
+
+### Script de vérification Neutron
+
+```bash
+#!/bin/bash
+set -euo pipefail
+
+echo "==> Vérification de Neutron (Network)"
+
+# Source credentials
+source /etc/kolla/admin-openrc.sh
+
+# Vérifier les agents Neutron
+echo ""
+echo "1. Agents Neutron:"
+openstack network agent list -f table
+
+# Compter les agents actifs
+AGENTS_UP=$(openstack network agent list -f value -c Alive | grep -c ":-)" || echo "0")
+AGENTS_TOTAL=$(openstack network agent list -f value | wc -l)
+echo "✓ ${AGENTS_UP}/${AGENTS_TOTAL} agents actifs"
+
+# Vérifier les réseaux
+echo ""
+echo "2. Réseaux configurés:"
+openstack network list -f table
+NETWORK_COUNT=$(openstack network list -f value | wc -l)
+echo "✓ ${NETWORK_COUNT} réseau(x)"
+
+# Vérifier les sous-réseaux
+echo ""
+echo "3. Sous-réseaux:"
+openstack subnet list -f table
+SUBNET_COUNT=$(openstack subnet list -f value | wc -l)
+echo "✓ ${SUBNET_COUNT} sous-réseau(x)"
+
+# Vérifier les routeurs
+echo ""
+echo "4. Routeurs virtuels:"
+openstack router list -f table
+ROUTER_COUNT=$(openstack router list -f value | wc -l)
+echo "✓ ${ROUTER_COUNT} routeur(s)"
+
+# Vérifier les floating IPs
+echo ""
+echo "5. Floating IPs:"
+FLOATINGIP_COUNT=$(openstack floating ip list -f value | wc -l)
+echo "✓ ${FLOATINGIP_COUNT} floating IP(s) allouée(s)"
+
+if [ "$FLOATINGIP_COUNT" -gt 0 ]; then
+  openstack floating ip list -f table
+fi
+
+# Vérifier les security groups
+echo ""
+echo "6. Security Groups:"
+SG_COUNT=$(openstack security group list -f value | wc -l)
+echo "✓ ${SG_COUNT} security group(s)"
+
+# Résumé
+echo ""
+echo "==> Vérification terminée"
+echo "Neutron: ${AGENTS_UP} agents, ${NETWORK_COUNT} réseaux, ${ROUTER_COUNT} routeurs"
+```
+
+> **Note** : Ce script vérifie que tous les agents Neutron sont actifs (L3, DHCP, OVS) et liste les réseaux, routeurs et floating IPs configurés.
+
 ## Checkpoint
 
 Avant de passer à la suite, vérifiez que vous :

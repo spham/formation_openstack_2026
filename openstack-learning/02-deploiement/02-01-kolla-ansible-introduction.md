@@ -318,6 +318,103 @@ ls /var/log/kolla/
 | Espace disque | Conteneurs fail | Libérer espace, resize LV |
 | Passwords non générés | Auth fail | kolla-genpwd |
 
+## Ressources
+
+- [Kolla-Ansible Documentation](https://docs.openstack.org/kolla-ansible/latest/)
+- [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
+- [Kolla Images](https://docs.openstack.org/kolla/latest/)
+- [OpenStack Releases](https://releases.openstack.org/)
+
+## Automatisation
+
+### Script d'Installation Kolla-Ansible
+
+```bash
+#!/bin/bash
+# install-kolla-ansible.sh
+set -euo pipefail
+
+# Variables
+KOLLA_VENV_PATH="${KOLLA_VENV_PATH:-/opt/kolla-venv}"
+KOLLA_CONFIG_DIR="${KOLLA_CONFIG_DIR:-/etc/kolla}"
+ANSIBLE_VERSION="${ANSIBLE_VERSION:-2.16}"
+KOLLA_VERSION="${KOLLA_VERSION:-17.3.0}"
+
+echo "=== Installation Kolla-Ansible ==="
+
+# 1. Vérifier les prérequis
+echo "[1/5] Vérification des prérequis"
+if ! command -v python3 &> /dev/null; then
+    echo "Erreur: python3 n'est pas installé"
+    exit 1
+fi
+
+PYTHON_VERSION=$(python3 --version | awk '{print $2}' | cut -d. -f1,2)
+echo "Python version: $PYTHON_VERSION"
+
+# 2. Créer l'environnement virtuel
+echo "[2/5] Création de l'environnement virtuel"
+if [ -d "$KOLLA_VENV_PATH" ]; then
+    echo "Environnement existant détecté, nettoyage..."
+    rm -rf "$KOLLA_VENV_PATH"
+fi
+
+python3 -m venv "$KOLLA_VENV_PATH"
+source "$KOLLA_VENV_PATH/bin/activate"
+
+# 3. Installer les dépendances
+echo "[3/5] Installation des dépendances"
+pip install -U pip setuptools wheel
+pip install "ansible-core>=${ANSIBLE_VERSION},<2.17"
+pip install "kolla-ansible==${KOLLA_VERSION}"
+
+# Vérification
+kolla-ansible --version
+ansible --version
+
+# 4. Créer la structure de configuration
+echo "[4/5] Création de la structure de configuration"
+sudo mkdir -p "$KOLLA_CONFIG_DIR"
+sudo cp -r "$KOLLA_VENV_PATH/share/kolla-ansible/etc_examples/kolla/"* "$KOLLA_CONFIG_DIR/"
+sudo cp "$KOLLA_VENV_PATH/share/kolla-ansible/ansible/inventory/"* "$KOLLA_CONFIG_DIR/"
+
+# 5. Générer les mots de passe
+echo "[5/5] Génération des mots de passe"
+kolla-genpwd
+
+# Permissions
+sudo chmod 755 "$KOLLA_CONFIG_DIR"
+sudo chown -R $USER:$USER "$KOLLA_CONFIG_DIR" 2>/dev/null || true
+
+echo ""
+echo "=== Installation terminée ==="
+echo "Environnement: $KOLLA_VENV_PATH"
+echo "Configuration: $KOLLA_CONFIG_DIR"
+echo ""
+echo "Pour activer l'environnement:"
+echo "  source $KOLLA_VENV_PATH/bin/activate"
+echo ""
+echo "Prochaines étapes:"
+echo "  1. Éditer $KOLLA_CONFIG_DIR/globals.yml"
+echo "  2. Éditer $KOLLA_CONFIG_DIR/all-in-one"
+echo "  3. Lancer: kolla-ansible -i $KOLLA_CONFIG_DIR/all-in-one bootstrap-servers"
+```
+
+> **PRA** : Ce script permet de réinstaller rapidement Kolla-Ansible en cas de reconstruction du serveur de déploiement.
+
+### Activation Automatique
+
+```bash
+# Ajouter au ~/.bashrc pour activation automatique
+cat >> ~/.bashrc << 'EOF'
+
+# Kolla-Ansible environment
+if [ -f /opt/kolla-venv/bin/activate ]; then
+    source /opt/kolla-venv/bin/activate
+fi
+EOF
+```
+
 ## Checkpoint
 
 Avant de passer au module suivant, assurez-vous que vous :
@@ -327,13 +424,6 @@ Avant de passer au module suivant, assurez-vous que vous :
 - [ ] Savez lister les conteneurs Docker avec `docker ps` et consulter leurs logs
 - [ ] Comprenez le workflow de déploiement : bootstrap > prechecks > deploy > post-deploy
 - [ ] Avez créé la structure de configuration `/etc/kolla/` avec les fichiers globals.yml et passwords.yml
-
-## Ressources
-
-- [Kolla-Ansible Documentation](https://docs.openstack.org/kolla-ansible/latest/)
-- [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
-- [Kolla Images](https://docs.openstack.org/kolla/latest/)
-- [OpenStack Releases](https://releases.openstack.org/)
 
 ---
 

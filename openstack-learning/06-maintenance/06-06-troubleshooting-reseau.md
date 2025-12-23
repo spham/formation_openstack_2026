@@ -403,6 +403,201 @@ echo "=== Tests Complete ==="
 - [OVS Debugging](https://docs.openvswitch.org/en/latest/topics/debugging/)
 - [Network Namespaces](https://docs.openstack.org/neutron/latest/admin/intro-network-namespaces.html)
 
+## Automatisation
+
+### Script de Diagnostic Réseau Complet
+
+```bash
+#!/bin/bash
+# network-diagnostic-full.sh - Diagnostic réseau automatisé complet
+
+set -euo pipefail
+
+INSTANCE_ID=$1
+REPORT_FILE="/tmp/network-diagnostic-$(date +%Y%m%d-%H%M%S).txt"
+
+if [ -z "${INSTANCE_ID}" ]; then
+    echo "Usage: $0 <instance-id>"
+    exit 1
+fi
+
+source /etc/kolla/admin-openrc.sh
+
+# Fonctions de logging
+log_section() {
+    echo "" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+    echo "$1" | tee -a ${REPORT_FILE}
+    echo "========================================" | tee -a ${REPORT_FILE}
+}
+
+log() {
+    echo "$1" | tee -a ${REPORT_FILE}
+}
+
+# 1. Informations générales de l'instance
+log_section "1. INFORMATIONS INSTANCE"
+openstack server show ${INSTANCE_ID} | tee -a ${REPORT_FILE}
+
+INSTANCE_IP=$(openstack server show ${INSTANCE_ID} -f value -c addresses | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)
+NETWORK_ID=$(openstack server show ${INSTANCE_ID} -f value -c addresses | cut -d= -f1)
+PORT_ID=$(openstack port list --server ${INSTANCE_ID} -f value -c ID | head -1)
+HYPERVISOR=$(openstack server show ${INSTANCE_ID} -f value -c "OS-EXT-SRV-ATTR:host")
+
+log "Instance IP: ${INSTANCE_IP}"
+log "Network ID: ${NETWORK_ID}"
+log "Port ID: ${PORT_ID}"
+log "Hypervisor: ${HYPERVISOR}"
+
+# 2. Vérification du port Neutron
+log_section "2. PORT NEUTRON"
+openstack port show ${PORT_ID} | tee -a ${REPORT_FILE}
+
+PORT_STATUS=$(openstack port show ${PORT_ID} -f value -c status)
+log "Port Status: ${PORT_STATUS}"
+
+if [ "${PORT_STATUS}" != "ACTIVE" ]; then
+    log "WARNING: Port is not ACTIVE!"
+fi
+
+# 3. Security Groups
+log_section "3. SECURITY GROUPS"
+SG=$(openstack server show ${INSTANCE_ID} -f value -c security_groups | tr -d "[]'")
+log "Security Group: ${SG}"
+openstack security group rule list ${SG} | tee -a ${REPORT_FILE}
+
+# Vérifier si SSH est autorisé
+SSH_ALLOWED=$(openstack security group rule list ${SG} -f value | grep -q "22:22" && echo "YES" || echo "NO")
+log "SSH Rule Present: ${SSH_ALLOWED}"
+
+# 4. Agents Neutron
+log_section "4. NEUTRON AGENTS"
+openstack network agent list | tee -a ${REPORT_FILE}
+
+AGENTS_DOWN=$(openstack network agent list -f value | grep -c "xxx" || true)
+if [ ${AGENTS_DOWN} -gt 0 ]; then
+    log "WARNING: ${AGENTS_DOWN} agents are down!"
+fi
+
+# 5. OVS sur l'hyperviseur
+log_section "5. OPEN VSWITCH (Hypervisor: ${HYPERVISOR})"
+ssh ${HYPERVISOR} "docker exec openvswitch_vswitchd ovs-vsctl show" | tee -a ${REPORT_FILE}
+
+# Vérifier la présence du port
+log ""
+log "Checking port ${PORT_ID:0:11} in OVS..."
+PORT_IN_OVS=$(ssh ${HYPERVISOR} "docker exec openvswitch_vswitchd ovs-vsctl show | grep -q ${PORT_ID:0:11}" && echo "FOUND" || echo "NOT FOUND")
+log "Port in OVS: ${PORT_IN_OVS}"
+
+# 6. Network namespaces
+log_section "6. NETWORK NAMESPACES"
+
+# DHCP namespace
+DHCP_NS=$(ssh ${HYPERVISOR} "docker exec neutron_dhcp_agent ip netns list | grep qdhcp-${NETWORK_ID}" || true)
+if [ -n "${DHCP_NS}" ]; then
+    log "DHCP Namespace: ${DHCP_NS}"
+    log ""
+    log "DHCP dnsmasq process:"
+    ssh ${HYPERVISOR} "docker exec neutron_dhcp_agent ip netns exec ${DHCP_NS} ps aux | grep dnsmasq" | tee -a ${REPORT_FILE}
+else
+    log "WARNING: No DHCP namespace found for network ${NETWORK_ID}"
+fi
+
+# Router namespace
+ROUTER_ID=$(openstack router list -f value -c ID | head -1)
+if [ -n "${ROUTER_ID}" ]; then
+    ROUTER_NS="qrouter-${ROUTER_ID}"
+    log ""
+    log "Router Namespace: ${ROUTER_NS}"
+    log "Router interfaces:"
+    ssh ${HYPERVISOR} "docker exec neutron_l3_agent ip netns exec ${ROUTER_NS} ip addr" 2>/dev/null | tee -a ${REPORT_FILE} || log "Router namespace not found on this host"
+fi
+
+# 7. Tests de connectivité
+log_section "7. CONNECTIVITY TESTS"
+
+# Ping depuis le namespace DHCP
+if [ -n "${DHCP_NS}" ]; then
+    log "Ping from DHCP namespace to instance:"
+    ssh ${HYPERVISOR} "docker exec neutron_dhcp_agent ip netns exec ${DHCP_NS} ping -c3 ${INSTANCE_IP}" 2>&1 | tee -a ${REPORT_FILE} || log "Ping failed"
+fi
+
+# 8. Floating IP (si présente)
+FIP=$(openstack floating ip list --fixed-ip ${INSTANCE_IP} -f value -c "Floating IP Address" || true)
+if [ -n "${FIP}" ]; then
+    log_section "8. FLOATING IP"
+    log "Floating IP: ${FIP}"
+
+    FIP_ID=$(openstack floating ip list --fixed-ip ${INSTANCE_IP} -f value -c ID)
+    openstack floating ip show ${FIP_ID} | tee -a ${REPORT_FILE}
+
+    # Vérifier les règles NAT
+    if [ -n "${ROUTER_NS}" ]; then
+        log ""
+        log "NAT rules in router namespace:"
+        ssh ${HYPERVISOR} "docker exec neutron_l3_agent ip netns exec ${ROUTER_NS} iptables -t nat -L -n -v | grep ${INSTANCE_IP}" 2>/dev/null | tee -a ${REPORT_FILE} || log "No NAT rules found"
+    fi
+else
+    log_section "8. FLOATING IP"
+    log "No Floating IP assigned"
+fi
+
+# 9. Packet capture suggestion
+log_section "9. PACKET CAPTURE (Manual)"
+TAP_INTERFACE="tap${PORT_ID:0:11}"
+log "To capture packets on the tap interface, run:"
+log "ssh ${HYPERVISOR} \"docker exec openvswitch_vswitchd tcpdump -i ${TAP_INTERFACE} -nn -w /tmp/capture.pcap\""
+
+# 10. Résumé et recommandations
+log_section "10. DIAGNOSTIC SUMMARY"
+
+ISSUES=0
+
+if [ "${PORT_STATUS}" != "ACTIVE" ]; then
+    log "ISSUE: Port is ${PORT_STATUS} (should be ACTIVE)"
+    ISSUES=$((ISSUES + 1))
+fi
+
+if [ "${PORT_IN_OVS}" != "FOUND" ]; then
+    log "ISSUE: Port not found in OVS"
+    ISSUES=$((ISSUES + 1))
+fi
+
+if [ "${SSH_ALLOWED}" != "YES" ]; then
+    log "WARNING: No SSH rule in security group"
+fi
+
+if [ ${AGENTS_DOWN} -gt 0 ]; then
+    log "ISSUE: ${AGENTS_DOWN} Neutron agents are down"
+    ISSUES=$((ISSUES + 1))
+fi
+
+if [ -z "${DHCP_NS}" ]; then
+    log "ISSUE: DHCP namespace not found"
+    ISSUES=$((ISSUES + 1))
+fi
+
+log ""
+if [ ${ISSUES} -eq 0 ]; then
+    log "STATUS: No critical issues detected"
+    log "RECOMMENDATION: Check instance console log and inside guest network configuration"
+else
+    log "STATUS: ${ISSUES} critical issue(s) found"
+    log "RECOMMENDATION: Address issues above before proceeding"
+fi
+
+log ""
+log "Full report saved to: ${REPORT_FILE}"
+
+echo ""
+echo "========================================="
+echo "Diagnostic completed!"
+echo "Report: ${REPORT_FILE}"
+echo "========================================="
+```
+
+> **PRA** : Ce script de diagnostic automatisé vérifie tous les aspects du réseau pour une instance et génère un rapport complet. Lors d'un incident réseau, il permet d'identifier rapidement la cause racine et d'économiser un temps précieux.
+
 ---
 
 **Prochaine étape** : [[openstack-learning/06-maintenance/06-07-troubleshooting-compute]]
