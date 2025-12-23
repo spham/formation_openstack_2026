@@ -8,6 +8,13 @@ Les data sources résolvent les noms en IDs, vérifient l'existence des ressourc
 
 Cette documentation couvre les data sources les plus utilisées pour Nova, Glance, Neutron et Cinder, avec des patterns pour gérer les cas dynamiques et multiples ressources.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-01-terraform-provider-config|04-01 Configuration du Provider]]
+- Disposer de ressources OpenStack existantes (images, flavors, réseaux)
+- Comprendre la différence entre resources et data sources
+- Connaître les patterns Terraform pour gérer les ressources conditionnelles
+
 ## Points à Apprendre
 
 ### [[Data sources compute]]
@@ -428,6 +435,14 @@ graph LR
 | "No matching network" | Réseau absent | Vérifier nom exact et permissions |
 | "Attribute not exported" | Attribut non disponible | Consulter la documentation du provider |
 
+## Checkpoint
+
+- [ ] Je comprends quand utiliser data sources vs resources
+- [ ] J'ai testé la résolution d'images et flavors avec data sources
+- [ ] Je sais utiliser most_recent et les filtres pour obtenir la bonne ressource
+- [ ] J'ai implémenté des patterns dynamiques avec for_each sur data sources
+- [ ] Je sais ajouter des validations avec lifecycle postconditions
+
 ## Ressources
 
 - [OpenStack Provider Data Sources](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs)
@@ -435,4 +450,4 @@ graph LR
 
 ---
 
-**Prochaine étape** : [[04-08-gitlab-ci-terraform]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-08-gitlab-ci-terraform]]

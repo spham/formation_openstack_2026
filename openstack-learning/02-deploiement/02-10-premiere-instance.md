@@ -8,6 +8,15 @@ Nous allons procéder étape par étape, d'abord via Horizon (interface web) pou
 
 Cette documentation couvre les deux approches et fournit des commandes de diagnostic pour résoudre les problèmes courants rencontrés lors de la création de la première instance.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-09-verification-services|Vérification des services]]
+- Tous les services OpenStack fonctionnels et vérifiés
+- Au moins une image, un flavor, et un réseau créés (voir [[openstack-learning/02-deploiement/02-06-post-deploy-init|Initialisation post-déploiement]])
+- Une keypair SSH configurée ou prête à être créée
+
 ## Points à Apprendre
 
 ### [[Création via Horizon]]
@@ -439,6 +448,16 @@ echo ""
 echo "Connexion: ssh ubuntu@$FLOAT"
 ```
 
+## Checkpoint
+
+Avant de passer à la Phase 3 (Utilisation), assurez-vous que vous :
+
+- [ ] Avez créé avec succès une instance via CLI et/ou Horizon
+- [ ] L'instance est en état ACTIVE et accessible via console VNC
+- [ ] Savez créer et associer une floating IP à une instance
+- [ ] Pouvez vous connecter en SSH à une instance via sa floating IP
+- [ ] Comprenez les différents états d'une instance (BUILD, ACTIVE, ERROR, etc.)
+
 ## Ressources
 
 - [Nova User Guide](https://docs.openstack.org/nova/latest/user/index.html)
@@ -447,4 +466,4 @@ echo "Connexion: ssh ubuntu@$FLOAT"
 
 ---
 
-**Prochaine étape** : [[03-01-openstackclient-installation]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-01-openstackclient-installation|Installation du client OpenStack]] (Phase 3 - Utilisation)

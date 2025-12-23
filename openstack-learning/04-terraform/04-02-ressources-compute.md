@@ -6,6 +6,13 @@ Les ressources compute sont au cœur de tout déploiement OpenStack avec Terrafo
 
 Cette documentation couvre la création d'instances simples et avancées, la gestion du cycle de vie, et les patterns courants pour des déploiements reproductibles.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-01-terraform-provider-config|04-01 Configuration du Provider]]
+- Comprendre les concepts Nova : [[openstack-learning/01-concepts/01-03-nova-compute|Nova Compute]]
+- Disposer d'images et flavors dans OpenStack
+- Avoir un réseau configuré pour les instances
+
 ## Points à Apprendre
 
 ### [[Instances basiques]]
@@ -412,6 +419,14 @@ output "worker_ips" {
 | "Network not found" | Réseau mal spécifié | Utiliser uuid au lieu de name |
 | "Quota exceeded" | Limite atteinte | Augmenter quotas |
 
+## Checkpoint
+
+- [ ] J'ai créé ma première instance avec Terraform et `terraform apply`
+- [ ] Je sais utiliser les data sources pour résoudre les images et flavors
+- [ ] Je comprends comment injecter du user_data (cloud-init) dans les instances
+- [ ] J'ai testé le boot from volume et l'attachement de volumes additionnels
+- [ ] Je sais gérer des instances multiples avec count ou for_each
+
 ## Ressources
 
 - [openstack_compute_instance_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/compute_instance_v2)
@@ -419,4 +434,4 @@ output "worker_ips" {
 
 ---
 
-**Prochaine étape** : [[04-03-ressources-reseau]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-03-ressources-reseau]]

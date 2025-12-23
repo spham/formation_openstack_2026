@@ -8,6 +8,10 @@ Horizon est construit sur Django et fournit des tableaux de bord adaptés aux di
 
 Pour un DevOps/MLOps expérimenté, Horizon est surtout utile pour la visualisation rapide de l'état du cloud, le debugging visuel (topologie réseau, console VNC), et les opérations ponctuelles. L'automatisation via Terraform/Ansible reste préférable pour les opérations répétitives, mais Horizon complète bien ces outils.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Authentification et sélection de projet dans Horizon
+
 ## Points à Apprendre
 
 ### [[Accès et authentification]]
@@ -320,6 +324,15 @@ docker restart horizon
 - [Horizon Plugins](https://docs.openstack.org/horizon/latest/contributor/plugins.html)
 - [Skyline (nouveau dashboard)](https://docs.openstack.org/skyline/latest/)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je sais me connecter à Horizon et naviguer dans les différents panneaux
+- [ ] J'ai créé au moins une instance via l'interface graphique
+- [ ] Je sais accéder à la console VNC d'une instance pour le debugging
+- [ ] J'ai visualisé la topologie réseau de mon projet
+- [ ] Je comprends les limitations de Horizon par rapport au CLI/API pour l'automatisation
+
 ---
 
-**Prochaine étape** : [[01-09-placement-ressources]]
+**Prochaine étape** : [[01-concepts/01-09-placement-ressources|Placement - Service de Gestion des Ressources]]

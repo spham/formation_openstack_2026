@@ -8,6 +8,13 @@ La complexité d'OpenStack impose une approche structurée : backup des bases de
 
 Cette documentation couvre les stratégies de backup pour chaque composant, l'automatisation avec scripts et outils, et les procédures de restauration testées.
 
+## Prérequis
+
+- [[openstack-learning/02-deploiement/02-01-kolla-ansible-bases|Compréhension du déploiement Kolla-Ansible]]
+- Accès SSH et privilèges root sur tous les nœuds
+- Connaissance de MariaDB/Galera, LVM et Ceph selon votre configuration
+- Espace de stockage suffisant pour les backups
+
 ## Points à Apprendre
 
 ### [[Backup bases de données]]
@@ -479,6 +486,14 @@ fi
 | "No space left" | Disk plein | Nettoyer ou augmenter stockage |
 | "Lock wait timeout" | Tables lockées | Utiliser --single-transaction |
 
+## Checkpoint
+
+- [ ] J'ai mis en place une stratégie de backup complète (DB, configs, volumes)
+- [ ] J'ai testé la restauration de MariaDB depuis un backup
+- [ ] J'ai automatisé les backups quotidiens avec cron
+- [ ] J'ai vérifié l'intégrité des backups avec des checksums
+- [ ] J'ai documenté la procédure de restauration complète
+
 ## Ressources
 
 - [MariaDB Backup Documentation](https://mariadb.com/kb/en/backup-and-restore-overview/)
@@ -487,4 +502,4 @@ fi
 
 ---
 
-**Prochaine étape** : [[06-04-upgrade-openstack]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-04-upgrade-openstack]]

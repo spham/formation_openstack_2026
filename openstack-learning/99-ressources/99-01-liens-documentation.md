@@ -4,6 +4,10 @@
 
 La documentation officielle OpenStack est vaste et en constante évolution. Savoir où chercher l'information pertinente fait gagner un temps précieux. Cette page centralise les liens essentiels vers la documentation officielle, les guides d'administration, les références API, et les ressources communautaires.
 
+## Prérequis
+
+Aucun - ressource consultable à tout moment
+
 ## Documentation Officielle
 
 ### Portail Principal
@@ -123,6 +127,14 @@ La documentation officielle OpenStack est vaste et en constante évolution. Savo
 - **Service Types Authority**: https://service-types.openstack.org/
 - **Releases Calendar**: https://releases.openstack.org/schedule.html
 
+## Checkpoint
+
+- [ ] J'ai mis en favoris les liens de documentation officielle OpenStack
+- [ ] Je connais la différence entre Admin Guide, Operations Guide et Security Guide
+- [ ] J'ai exploré la documentation Kolla-Ansible et son Quick Start
+- [ ] Je sais où trouver les références API pour chaque service
+- [ ] J'ai consulté le calendrier des releases et les notes de version
+
 ---
 
-**Voir aussi**: [[99-02-communaute]] | [[99-04-outils-utiles]]
+**Voir aussi**: [[openstack-learning/99-ressources/99-02-communaute|99-02-communaute]] | [[openstack-learning/99-ressources/99-04-outils-utiles|99-04-outils-utiles]]

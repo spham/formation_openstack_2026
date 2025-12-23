@@ -8,6 +8,13 @@ La nature distribuée de Nova (API, scheduler, conductor, compute) implique que 
 
 Cette documentation fournit les techniques de troubleshooting pour les problèmes compute les plus fréquents, avec les commandes de diagnostic et les solutions éprouvées.
 
+## Prérequis
+
+- [[openstack-learning/01-concepts/01-04-nova-compute|Compréhension de l'architecture Nova]]
+- Connaissance de libvirt/KVM et de la virtualisation
+- Maîtrise des commandes virsh pour le debug
+- Compréhension du scheduling et du placement dans Nova
+
 ## Points à Apprendre
 
 ### [[Diagnostic instances]]
@@ -417,6 +424,14 @@ openstack server rebuild ${INSTANCE_ID}
 | "Live migration failed" | libvirt connectivity | Vérifier firewall/ports |
 | "Image too large" | Espace disque | Nettoyer _base, augmenter disk |
 
+## Checkpoint
+
+- [ ] Je comprends l'architecture distribuée de Nova (API, scheduler, conductor, compute)
+- [ ] Je sais diagnostiquer les instances en état ERROR ou bloquées
+- [ ] Je maîtrise le troubleshooting des hyperviseurs et de leurs capacités
+- [ ] Je peux résoudre les problèmes de scheduling (no valid host)
+- [ ] Je sais débugger les migrations (live migration et cold migration)
+
 ## Ressources
 
 - [Nova Troubleshooting](https://docs.openstack.org/nova/latest/admin/troubleshooting.html)
@@ -425,4 +440,4 @@ openstack server rebuild ${INSTANCE_ID}
 
 ---
 
-**Prochaine étape** : [[06-08-troubleshooting-stockage]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-08-troubleshooting-stockage]]

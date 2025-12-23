@@ -8,6 +8,15 @@ Sur Hetzner, les Floating IPs OpenStack correspondent aux "IP failover" que vous
 
 Le mécanisme repose sur le NAT 1:1 : Neutron configure des règles iptables dans le namespace du routeur virtuel pour traduire l'adresse publique (Floating IP) en adresse privée (IP fixe de l'instance) et vice-versa.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-07-neutron-openvswitch|Configuration Neutron avec OVS]]
+- Un réseau externe (external-net) configuré
+- Un routeur avec une gateway externe configurée
+- Des IPs failover commandées chez Hetzner (si applicable)
+
 ## Points à Apprendre
 
 ### [[Pool de Floating IPs]]
@@ -344,6 +353,16 @@ sudo ip netns exec $ROUTER_NS ip route
 sudo ip netns exec $ROUTER_NS ping <floating-ip>
 ```
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Comprenez le mécanisme NAT 1:1 entre floating IP et fixed IP
+- [ ] Avez configuré un pool de floating IPs dans le subnet externe
+- [ ] Savez créer et associer une floating IP à une instance
+- [ ] Comprenez les règles iptables NAT dans le namespace du routeur
+- [ ] Pouvez diagnostiquer les problèmes de floating IP avec `ip netns exec`
+
 ## Ressources
 
 - [Neutron Floating IPs](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html#floating-ips)
@@ -352,4 +371,4 @@ sudo ip netns exec $ROUTER_NS ping <floating-ip>
 
 ---
 
-**Prochaine étape** : [[02-09-verification-services]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-09-verification-services|Vérification des services OpenStack]]

@@ -8,6 +8,15 @@ Le workflow typique : Packer lance une instance temporaire, exécute des provisi
 
 Cette documentation couvre la création d'images OpenStack avec Packer, l'intégration avec Ansible pour la configuration, et les bonnes pratiques pour un pipeline d'images automatisé.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-04-cloud-init-avance|05-04 : Cloud-Init Avancé]] - Comprendre l'initialisation des instances
+- Maîtriser le service Glance (voir [[openstack-learning/01-concepts/01-06-glance-images|Glance]])
+- Connaître HCL (langage de configuration HashiCorp)
+- Savoir scripter en bash pour les provisioners
+
 ## Points à Apprendre
 
 ### [[Configuration Packer OpenStack]]
@@ -590,6 +599,16 @@ clean:
 - [Packer Provisioners](https://developer.hashicorp.com/packer/docs/provisioners)
 - [Packer Best Practices](https://developer.hashicorp.com/packer/guides/packer-on-cicd)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai installé Packer et le plugin OpenStack
+- [ ] J'ai créé un template Packer qui build une image de base Ubuntu
+- [ ] Je sais utiliser les provisioners shell et Ansible dans Packer
+- [ ] J'ai compris l'importance du script de cleanup pour réduire la taille d'image
+- [ ] J'ai testé le déploiement d'instances depuis mon image personnalisée
+
 ---
 
-**Prochaine étape** : [[05-06-integration-terraform-ansible]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-06-integration-terraform-ansible|Intégration Terraform et Ansible]]

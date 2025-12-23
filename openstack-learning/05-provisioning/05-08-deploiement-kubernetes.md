@@ -8,6 +8,15 @@ Pour un profil DevOps senior, l'approche kubespray offre le meilleur équilibre 
 
 Cette documentation couvre le déploiement d'un cluster Kubernetes production-ready sur OpenStack avec kubespray, l'intégration du cloud provider OpenStack, et les configurations essentielles.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-06-integration-terraform-ansible|05-06 : Intégration Terraform-Ansible]] OU [[openstack-learning/05-provisioning/05-07-gitlab-ci-provisioning|05-07 : GitLab CI]]
+- Comprendre les concepts Kubernetes de base (pods, services, deployments)
+- Maîtriser l'orchestration Terraform + Ansible
+- Avoir des ressources OpenStack suffisantes (plusieurs instances avec assez de CPU/RAM)
+
 ## Points à Apprendre
 
 ### [[Options de déploiement]]
@@ -633,6 +642,16 @@ graph TB
 - [Cinder CSI Driver](https://github.com/kubernetes/cloud-provider-openstack/blob/master/docs/cinder-csi-plugin/using-cinder-csi-plugin.md)
 - [Octavia Ingress Controller](https://github.com/kubernetes/cloud-provider-openstack/blob/master/docs/octavia-ingress-controller/using-octavia-ingress-controller.md)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai provisionné l'infrastructure Kubernetes avec Terraform (masters, workers, réseau)
+- [ ] J'ai déployé un cluster Kubernetes avec kubespray
+- [ ] J'ai configuré le cloud provider OpenStack pour l'intégration native
+- [ ] Je sais créer des PersistentVolumeClaims avec Cinder CSI
+- [ ] J'ai testé les LoadBalancers Octavia depuis Kubernetes
+
 ---
 
-**Prochaine section** : [[06-maintenance]]
+**Prochaine section** : [[openstack-learning/06-maintenance/06-01-monitoring-openstack|Phase 6 : Maintenance]]

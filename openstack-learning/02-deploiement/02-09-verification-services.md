@@ -8,6 +8,15 @@ La vérification comprend plusieurs niveaux : l'état des conteneurs Docker, les
 
 Cette documentation fournit une checklist complète et des scripts de validation pour s'assurer que votre OpenStack est vraiment opérationnel.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-05-deploiement-premiere-fois|Premier déploiement]]
+- Un déploiement OpenStack complet avec tous les conteneurs running
+- Les credentials admin configurés (`/etc/kolla/admin-openrc.sh`)
+- Accès au CLI OpenStack et aux commandes Docker
+
 ## Points à Apprendre
 
 ### [[État des conteneurs]]
@@ -421,6 +430,16 @@ echo "╚═══════════════════════�
 | Cinder | Service down | volume service list | Vérifier VG, driver |
 | Horizon | 500 Error | docker logs horizon | Vérifier memcached, keystone |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Tous les conteneurs Kolla sont en état "running" avec `docker ps`
+- [ ] Tous les services Nova sont "up" avec `openstack compute service list`
+- [ ] Tous les agents Neutron sont "alive" avec `openstack network agent list`
+- [ ] Au moins un resource provider existe dans Placement
+- [ ] Horizon est accessible via navigateur avec les credentials admin
+
 ## Ressources
 
 - [OpenStack Health Check](https://docs.openstack.org/operations-guide/ops-maintenance-determine-cloud-health.html)
@@ -429,4 +448,4 @@ echo "╚═══════════════════════�
 
 ---
 
-**Prochaine étape** : [[02-10-premiere-instance]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-10-premiere-instance|Création de la première instance]]

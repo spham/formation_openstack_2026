@@ -8,6 +8,14 @@ Les formats de sortie disponibles (table, JSON, YAML, CSV, value, shell) répond
 
 Cette documentation couvre les techniques essentielles pour manipuler efficacement les sorties du CLI OpenStack.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-02-commandes-essentielles|Commandes OpenStack essentielles maîtrisées]]
+- Connaissance de base du scripting bash
+- Outil `jq` installé pour le parsing JSON (`apt install jq`)
+- Expérience avec les commandes Unix (grep, awk, sed)
+
 ## Points à Apprendre
 
 ### [[Formats de sortie]]
@@ -424,6 +432,15 @@ openstack server list -f json | jq -r '.[] | select(.Status == "ACTIVE") |
 | `--host <host>` | Par hyperviseur |
 | `--limit <n>` | Limiter les résultats |
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Comprenez les différents formats de sortie (-f json, yaml, value, shell)
+- [ ] Savez utiliser les filtres côté serveur (--name, --status, --flavor)
+- [ ] Maîtrisez l'extraction de données avec jq et les filtres JSON
+- [ ] Avez créé au moins un script bash d'automatisation utilisant le CLI OpenStack
+- [ ] Savez combiner plusieurs commandes pour créer des rapports personnalisés
+
 ## Ressources
 
 - [OpenStack CLI Output Formats](https://docs.openstack.org/python-openstackclient/latest/cli/command-objects/server.html)
@@ -432,4 +449,4 @@ openstack server list -f json | jq -r '.[] | select(.Status == "ACTIVE") |
 
 ---
 
-**Prochaine étape** : [[03-04-api-rest-curl]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-04-api-rest-curl]]

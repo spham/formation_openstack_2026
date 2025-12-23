@@ -8,6 +8,14 @@ Plusieurs méthodes existent pour créer des images : modifier une image existan
 
 Cette documentation couvre les différentes approches, avec un focus sur Packer qui est l'outil standard pour les équipes DevOps.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-06-images-cloud-init|Maîtrise des images cloud et cloud-init]]
+- Connaissance de base de la virtualisation et des formats d'images (qcow2, raw)
+- Expérience avec les outils d'automatisation (Ansible, scripts bash)
+- Environnement de développement avec accès à OpenStack
+
 ## Points à Apprendre
 
 ### [[Méthodes de création]]
@@ -476,6 +484,15 @@ sudo rm -rf /tmp/* /var/tmp/*
 virt-sparsify --compress image.qcow2 image-sparse.qcow2
 ```
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Comprenez les différentes méthodes de création d'images (snapshot, virt-customize, Packer)
+- [ ] Avez installé Packer et créé au moins un template HCL pour OpenStack
+- [ ] Savez utiliser les provisioners Packer (shell, file, ansible)
+- [ ] Avez créé une image personnalisée complète avec Packer
+- [ ] Comprenez les bonnes pratiques de sécurisation et d'optimisation des images
+
 ## Ressources
 
 - [Packer Documentation](https://developer.hashicorp.com/packer/docs)
@@ -485,4 +502,4 @@ virt-sparsify --compress image.qcow2 image-sparse.qcow2
 
 ---
 
-**Prochaine étape** : [[04-01-terraform-provider-config]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-01-terraform-provider-config]]

@@ -6,6 +6,13 @@ Un plan de Disaster Recovery (DR) garantit la continuité des opérations après
 
 Le choix entre RTO (Recovery Time Objective) court et coût dépend des besoins business. Une réplication active-active minimise le RTO mais coûte cher, tandis qu'un backup offsite avec restauration manuelle est économique mais implique un RTO plus long. Cette documentation couvre les stratégies de DR à différents niveaux de coût et complexité.
 
+## Prérequis
+
+- [[openstack-learning/06-maintenance/06-03-backup-restoration|Stratégie de backup complète et testée]]
+- Site de disaster recovery ou stockage offsite disponible
+- Compréhension des objectifs RTO et RPO de votre organisation
+- Procédures de restauration documentées et validées
+
 ## Points à Apprendre
 
 ### [[Stratégies DR]]
@@ -450,6 +457,14 @@ flowchart TD
 | "Services won't start" | Config obsolète | Régénérer configs |
 | "Users locked out" | Keystone token issue | Flush tokens, restart |
 
+## Checkpoint
+
+- [ ] J'ai défini les RTO et RPO pour mon infrastructure OpenStack
+- [ ] J'ai mis en place un plan de DR documenté avec runbooks
+- [ ] J'ai configuré les backups offsite automatisés
+- [ ] J'ai testé une restauration complète depuis les backups
+- [ ] J'ai planifié et documenté les tests de DR réguliers
+
 ## Ressources
 
 - [OpenStack HA Guide](https://docs.openstack.org/ha-guide/)
@@ -458,4 +473,4 @@ flowchart TD
 
 ---
 
-**Prochaine étape** : [[06-11-documentation-runbooks]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-11-documentation-runbooks]]

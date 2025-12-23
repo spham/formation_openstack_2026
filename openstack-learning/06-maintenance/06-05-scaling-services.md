@@ -8,6 +8,13 @@ Avec Kolla-Ansible, l'ajout de nœuds est simplifié : il suffit de mettre à jo
 
 Cette documentation couvre les stratégies de scaling pour chaque type de nœud, les procédures avec Kolla-Ansible, et les considérations de capacité planning.
 
+## Prérequis
+
+- [[openstack-learning/02-deploiement/02-02-deploiement-multinode|Compréhension du déploiement multi-node avec Kolla-Ansible]]
+- [[openstack-learning/06-maintenance/06-01-monitoring-prometheus|Monitoring configuré pour identifier les besoins de scaling]]
+- Serveurs supplémentaires préparés et accessibles
+- Compréhension de l'architecture HA (Galera, RabbitMQ, HAProxy)
+
 ## Points à Apprendre
 
 ### [[Scaling compute nodes]]
@@ -401,6 +408,14 @@ flowchart TD
 | "Ceph rebalancing slow" | Trop de données | Ajuster recovery settings |
 | "HAProxy not updated" | Config pas régénérée | Reconfigure HAProxy |
 
+## Checkpoint
+
+- [ ] Je comprends les différences entre scaling horizontal et vertical
+- [ ] J'ai ajouté avec succès un compute node au cluster
+- [ ] J'ai vérifié le capacity planning et identifié les seuils de scaling
+- [ ] Je sais scaler les services stateful (MariaDB, RabbitMQ, Ceph)
+- [ ] J'ai mis en place des règles de monitoring pour anticiper les besoins de scaling
+
 ## Ressources
 
 - [OpenStack Scaling Guide](https://docs.openstack.org/arch-design/design-compute.html)
@@ -409,4 +424,4 @@ flowchart TD
 
 ---
 
-**Prochaine étape** : [[06-06-troubleshooting-reseau]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-06-troubleshooting-reseau]]

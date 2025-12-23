@@ -8,6 +8,15 @@ Contrairement aux installations traditionnelles "bare-metal" qui mélangent les 
 
 Kolla-Ansible est particulièrement adapté à votre contexte : déploiement sur serveur dédié Hetzner, profil DevOps/MLOps avec expérience Ansible. Les alternatives comme DevStack (développement uniquement), OpenStack-Ansible (plus complexe), ou TripleO (orienté telco) ne correspondent pas aussi bien à un déploiement production sur hardware dédié.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Compris les concepts de base d'OpenStack : [[openstack-learning/01-concepts/01-01-architecture-globale|architecture globale]], [[openstack-learning/01-concepts/01-02-services-core|services core]]
+- Une connaissance de base d'Ansible et Docker
+- Un serveur dédié Hetzner configuré (voir [[openstack-learning/00-prerequis/00-01-serveur-hetzner|configuration serveur]])
+- Un accès SSH root ou sudo au serveur
+
 ## Points à Apprendre
 
 ### [[Architecture Kolla-Ansible]]
@@ -309,6 +318,16 @@ ls /var/log/kolla/
 | Espace disque | Conteneurs fail | Libérer espace, resize LV |
 | Passwords non générés | Auth fail | kolla-genpwd |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Comprenez la différence entre Kolla-Ansible et les autres méthodes de déploiement OpenStack
+- [ ] Avez installé kolla-ansible dans un environnement virtuel Python
+- [ ] Savez lister les conteneurs Docker avec `docker ps` et consulter leurs logs
+- [ ] Comprenez le workflow de déploiement : bootstrap > prechecks > deploy > post-deploy
+- [ ] Avez créé la structure de configuration `/etc/kolla/` avec les fichiers globals.yml et passwords.yml
+
 ## Ressources
 
 - [Kolla-Ansible Documentation](https://docs.openstack.org/kolla-ansible/latest/)
@@ -318,4 +337,4 @@ ls /var/log/kolla/
 
 ---
 
-**Prochaine étape** : [[02-02-inventaire-all-in-one]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-02-inventaire-all-in-one|Configuration de l'inventaire all-in-one]]

@@ -8,6 +8,10 @@ Avant Placement, Nova gérait lui-même l'inventaire des ressources, ce qui posa
 
 Quand vous voyez l'erreur "No valid host was found" lors de la création d'une instance, c'est souvent lié à Placement : soit les ressources ne sont pas correctement rapportées, soit les allocations sont corrompues, soit les traits/traits requis ne correspondent pas. Comprendre Placement est essentiel pour diagnostiquer ces problèmes.
 
+## Prérequis
+
+- [[01-concepts/01-04-nova-compute|Nova Compute]] - Intégration entre Nova et Placement pour le scheduling
+
 ## Points à Apprendre
 
 ### [[Resource Providers]]
@@ -313,6 +317,15 @@ openstack flavor set \
 - [Standard Resource Classes](https://docs.openstack.org/os-resource-classes/latest/)
 - [Standard Traits](https://docs.openstack.org/os-traits/latest/)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends le rôle de Placement dans le scheduling des instances
+- [ ] Je sais lister les resource providers et consulter leur inventaire
+- [ ] J'ai diagnostiqué une erreur "No valid host" en vérifiant Placement
+- [ ] Je comprends le concept de traits et comment les utiliser dans les flavors
+- [ ] J'ai exécuté nova-manage placement heal_allocations pour corriger des allocations
+
 ---
 
-**Prochaine étape** : [[01-10-heat-orchestration]]
+**Prochaine étape** : [[01-concepts/01-10-heat-orchestration|Heat - Service d'Orchestration]]

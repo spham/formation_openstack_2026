@@ -8,6 +8,14 @@ Avec Kolla-Ansible, l'upgrade bénéficie de l'automatisation : les containers s
 
 Cette documentation couvre la planification d'un upgrade, les procédures détaillées avec Kolla-Ansible, la gestion des problèmes courants, et les tests de validation post-upgrade.
 
+## Prérequis
+
+- [[openstack-learning/06-maintenance/06-03-backup-restoration|Stratégie de backup et restauration testée]]
+- [[openstack-learning/02-deploiement/02-01-kolla-ansible-bases|Maîtrise de Kolla-Ansible]]
+- Fenêtre de maintenance planifiée et approuvée
+- Environnement de test pour valider l'upgrade
+- Release notes de la version cible lues et comprises
+
 ## Points à Apprendre
 
 ### [[Planification upgrade]]
@@ -401,6 +409,14 @@ config_changes:
 | "Container keeps restarting" | Dépendance manquante | Vérifier les logs |
 | "Galera sync failed" | Cluster désynchronisé | Resync Galera |
 
+## Checkpoint
+
+- [ ] J'ai lu et compris les release notes de la version cible
+- [ ] J'ai effectué un backup complet avant l'upgrade
+- [ ] J'ai testé l'upgrade sur un environnement de staging
+- [ ] J'ai exécuté un upgrade avec succès via Kolla-Ansible
+- [ ] J'ai validé tous les services après l'upgrade et documenté la procédure
+
 ## Ressources
 
 - [OpenStack Release Notes](https://releases.openstack.org/)
@@ -409,4 +425,4 @@ config_changes:
 
 ---
 
-**Prochaine étape** : [[06-05-scaling-services]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-05-scaling-services]]

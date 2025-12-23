@@ -6,6 +6,13 @@ Les ressources réseau Terraform pour OpenStack permettent de gérer l'intégral
 
 Cette documentation couvre la création d'une infrastructure réseau complète avec Terraform, des patterns réutilisables pour différents scénarios, et les bonnes pratiques pour éviter les problèmes courants.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-01-terraform-provider-config|04-01 Configuration du Provider]]
+- Comprendre les concepts Neutron : [[openstack-learning/01-concepts/01-04-neutron-reseau|Neutron Réseau]]
+- Connaître les bases du routage réseau et des security groups
+- Disposer d'un réseau externe configuré dans OpenStack
+
 ## Points à Apprendre
 
 ### [[Réseaux et sous-réseaux]]
@@ -339,6 +346,14 @@ output "floating_ips" {
 | "Router interface add failed" | Subnet déjà connecté | Vérifier les interfaces existantes |
 | "Security group rule conflict" | Règle dupliquée | Vérifier les règles existantes |
 
+## Checkpoint
+
+- [ ] J'ai créé une infrastructure réseau complète (réseau, sous-réseau, routeur)
+- [ ] Je sais configurer des security groups avec des règles personnalisées
+- [ ] J'ai testé l'allocation et l'association de floating IPs
+- [ ] Je comprends la création de ports avec IP fixe
+- [ ] Je sais déployer une architecture multi-tier avec for_each
+
 ## Ressources
 
 - [openstack_networking_network_v2](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
@@ -347,4 +362,4 @@ output "floating_ips" {
 
 ---
 
-**Prochaine étape** : [[04-04-ressources-stockage]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-04-ressources-stockage]]

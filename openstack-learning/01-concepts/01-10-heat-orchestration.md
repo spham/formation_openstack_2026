@@ -8,6 +8,10 @@ Heat est l'équivalent OpenStack de AWS CloudFormation. Ses templates YAML décr
 
 Pour un profil DevOps senior maîtrisant Terraform, Heat peut sembler redondant. Terraform est effectivement plus mature, mieux documenté, et supporte le multi-cloud. Cependant, Heat reste pertinent dans certains contextes : intégration native avec les autres services OpenStack (Magnum, Sahara), auto-scaling via Aodh/Ceilometer, et environnements où seul OpenStack est utilisé. Cette section couvre les bases de Heat pour comprendre les templates existants et évaluer son utilité dans votre contexte.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Authentification et contexte de projet pour les stacks
+
 ## Points à Apprendre
 
 ### [[Templates HOT]]
@@ -457,6 +461,15 @@ enable_heat: "no"
 - [Resource Types Reference](https://docs.openstack.org/heat/latest/template_guide/openstack.html)
 - [Heat vs Terraform Discussion](https://superuser.openstack.org/articles/openstack-orchestration-in-depth-part-1-introduction-to-heat/)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends la structure d'un template HOT (parameters, resources, outputs)
+- [ ] J'ai créé et déployé au moins une stack Heat complète
+- [ ] Je sais utiliser les fonctions intrinsèques (get_param, get_resource, get_attr)
+- [ ] Je comprends les avantages et inconvénients de Heat par rapport à Terraform
+- [ ] J'ai décidé si j'utiliserai Heat ou Terraform pour mon déploiement
+
 ---
 
-**Prochaine étape** : [[02-01-kolla-ansible-introduction]]
+**Prochaine étape** : [[02-deploiement/02-01-kolla-ansible-introduction|Kolla-Ansible - Introduction au Déploiement]]

@@ -8,6 +8,10 @@ Glance supporte plusieurs formats d'images : QCOW2 (le plus courant avec QEMU/KV
 
 Les images cloud-ready sont spécialement préparées pour fonctionner dans un environnement cloud : elles incluent cloud-init pour la configuration automatique, ont un kernel optimisé, et sont compressées pour réduire le temps de transfert. Les principales distributions Linux fournissent des images cloud officielles prêtes à l'emploi.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Partage et visibilité des images entre projets
+
 ## Points à Apprendre
 
 ### [[Formats d'images]]
@@ -367,6 +371,15 @@ md5sum /var/lib/glance/images/<image-id>
 - [Debian Cloud Images](https://cloud.debian.org/images/cloud/)
 - [CirrOS](https://github.com/cirros-dev/cirros)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je sais télécharger et uploader des images cloud officielles vers Glance
+- [ ] Je comprends la différence entre les formats QCOW2 et RAW
+- [ ] J'ai configuré les propriétés hardware appropriées (virtio, guest agent)
+- [ ] Je sais convertir des images entre différents formats avec qemu-img
+- [ ] Je comprends les différents niveaux de visibilité (public, private, shared)
+
 ---
 
-**Prochaine étape** : [[01-07-cinder-volumes]]
+**Prochaine étape** : [[01-concepts/01-07-cinder-volumes|Cinder - Service Block Storage]]

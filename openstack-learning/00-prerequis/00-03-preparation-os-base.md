@@ -8,6 +8,11 @@ Kolla-Ansible recommande Ubuntu 22.04 LTS ou 24.04 LTS comme système de base. C
 
 Le partitionnement et la configuration LVM méritent une attention particulière. OpenStack (via Cinder) peut utiliser LVM comme backend de stockage pour les volumes. Vous devez donc réserver de l'espace non alloué ou créer un volume group dédié pour Cinder, en plus de l'espace système et Docker.
 
+## Prérequis
+
+- [[openstack-learning/00-prerequis/00-01-choix-serveur-hetzner]] - Serveur Hetzner sélectionné
+- [[openstack-learning/00-prerequis/00-02-configuration-reseau-hetzner]] - Réseau de base configuré
+
 ## Points à Apprendre
 
 ### [[Installation Ubuntu Server]]
@@ -329,6 +334,14 @@ echo "=== Fin de vérification ==="
 - [LVM Administrator Guide](https://access.redhat.com/documentation/en-us/red_hat_enterprise_linux/8/html/configuring_and_managing_logical_volumes/)
 - [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
 
+## Checkpoint
+
+- [ ] Je sais installer Ubuntu Server via Hetzner installimage
+- [ ] Je comprends le schéma de partitionnement LVM pour OpenStack
+- [ ] J'ai créé un volume group `cinder-volumes` pour les volumes Cinder
+- [ ] J'ai sécurisé SSH avec clés et désactivé l'authentification par mot de passe
+- [ ] J'ai vérifié les prérequis avec le script `verify-prerequisites.sh`
+
 ---
 
-**Prochaine étape** : [[00-04-virtualisation-nested]]
+**Prochaine étape** : [[openstack-learning/00-prerequis/00-04-virtualisation-nested]]

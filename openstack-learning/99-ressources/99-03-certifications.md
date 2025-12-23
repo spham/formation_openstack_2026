@@ -4,6 +4,10 @@
 
 Les certifications OpenStack valident les compétences techniques et sont valorisées par les employeurs. L'OpenInfra Foundation propose le programme Certified OpenStack Administrator (COA), la certification de référence pour les administrateurs OpenStack. D'autres certifications tierces existent également.
 
+## Prérequis
+
+Aucun - ressource consultable à tout moment
+
 ## Certified OpenStack Administrator (COA)
 
 ### Présentation
@@ -200,6 +204,14 @@ graph TD
 - Secteurs: Banque, Télécom, Gouvernement, Recherche
 - Complémentaire aux certifications public cloud
 
+## Checkpoint
+
+- [ ] Je connais le format et le contenu de l'examen COA (Certified OpenStack Administrator)
+- [ ] J'ai évalué mon niveau actuel par rapport aux prérequis recommandés (6-12 mois d'expérience)
+- [ ] J'ai consulté les domaines à maîtriser et identifié mes points faibles
+- [ ] Je sais comment créer un environnement de pratique (DevStack ou Microstack)
+- [ ] J'ai défini un plan de formation pour atteindre mes objectifs de certification
+
 ---
 
-**Voir aussi**: [[99-02-communaute]] | [[99-04-outils-utiles]]
+**Voir aussi**: [[openstack-learning/99-ressources/99-02-communaute|99-02-communaute]] | [[openstack-learning/99-ressources/99-04-outils-utiles|99-04-outils-utiles]]

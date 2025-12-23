@@ -8,6 +8,14 @@ Le client unifié OpenStack supporte des dizaines de types de ressources (server
 
 Chaque section présente les commandes par catégorie avec des exemples pratiques. Les options les plus utiles sont mises en évidence.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-01-openstackclient-installation|Client OpenStack installé et configuré]]
+- Authentification fonctionnelle (clouds.yaml ou openrc)
+- Compréhension de base de l'architecture OpenStack
+- Accès à un environnement OpenStack pour tester les commandes
+
 ## Points à Apprendre
 
 ### [[Gestion des instances (server)]]
@@ -485,6 +493,15 @@ openstack server add floating ip myvm $fip
 echo $fip
 ```
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez créer une instance avec toutes les options de base (image, flavor, network, keypair)
+- [ ] Comprenez les différences entre stop, reboot, suspend et pause
+- [ ] Savez créer un réseau complet (network, subnet, router, floating IP)
+- [ ] Maîtrisez la création et l'attachement de volumes
+- [ ] Savez configurer des security groups avec des règles personnalisées
+
 ## Ressources
 
 - [OpenStack CLI Command Reference](https://docs.openstack.org/python-openstackclient/latest/cli/)
@@ -492,4 +509,4 @@ echo $fip
 
 ---
 
-**Prochaine étape** : [[03-03-filtrage-formatage]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-03-filtrage-formatage]]

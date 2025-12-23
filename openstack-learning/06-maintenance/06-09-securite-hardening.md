@@ -8,6 +8,13 @@ OpenStack fournit des mécanismes de sécurité natifs (RBAC, security groups, e
 
 Cette documentation couvre les bonnes pratiques de sécurité pour OpenStack, les configurations de hardening recommandées, et les audits de sécurité à implémenter.
 
+## Prérequis
+
+- [[openstack-learning/02-deploiement/02-01-kolla-ansible-bases|Déploiement OpenStack complet et fonctionnel]]
+- Compréhension des concepts de sécurité (TLS, RBAC, encryption)
+- Connaissance de Linux hardening (iptables, SELinux, SSH)
+- Notions de PKI et gestion de certificats
+
 ## Points à Apprendre
 
 ### [[RBAC et policies]]
@@ -480,6 +487,14 @@ graph TD
 | Pas de rotation secrets | Compromission longue | Automatiser rotation |
 | SG default ouvert | Exposition réseau | Restreindre default SG |
 
+## Checkpoint
+
+- [ ] J'ai activé TLS pour toutes les APIs OpenStack (externes et internes)
+- [ ] J'ai configuré des policies RBAC restrictives pour limiter les accès
+- [ ] J'ai effectué le hardening des hôtes (SSH, firewall, sysctl)
+- [ ] J'ai mis en place l'audit logging et les alertes de sécurité
+- [ ] J'ai effectué un scan de vulnérabilités et corrigé les problèmes critiques
+
 ## Ressources
 
 - [OpenStack Security Guide](https://docs.openstack.org/security-guide/)
@@ -488,4 +503,4 @@ graph TD
 
 ---
 
-**Prochaine étape** : [[06-10-disaster-recovery]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-10-disaster-recovery]]

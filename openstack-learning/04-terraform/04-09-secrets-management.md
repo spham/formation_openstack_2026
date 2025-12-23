@@ -8,6 +8,13 @@ Pour OpenStack, les secrets principaux sont les credentials d'authentification K
 
 Cette documentation présente les bonnes pratiques et outils pour sécuriser les secrets dans un workflow Terraform OpenStack, du développement local à la CI/CD en production.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-08-gitlab-ci-terraform|04-08 GitLab CI/CD]]
+- Comprendre les risques liés aux secrets en clair
+- Connaître les Application Credentials OpenStack
+- Accès à un outil de gestion de secrets (Vault, SOPS, ou GitLab Variables)
+
 ## Points à Apprendre
 
 ### [[Variables sensibles]]
@@ -463,6 +470,14 @@ openstack application credential delete terraform-old
 | SOPS decrypt failed | Clé manquante | Vérifier SOPS_AGE_KEY_FILE |
 | Vault token expired | Token court terme | Utiliser auth method appropriée |
 
+## Checkpoint
+
+- [ ] Je comprends l'importance de ne jamais commiter de secrets en clair
+- [ ] J'ai configuré des variables sensibles avec `sensitive = true`
+- [ ] J'ai testé les Application Credentials OpenStack pour Terraform
+- [ ] Je sais utiliser au moins une solution de gestion de secrets (Vault, SOPS, ou GitLab Variables)
+- [ ] J'ai vérifié que mon backend state est chiffré
+
 ## Ressources
 
 - [Terraform Sensitive Variables](https://developer.hashicorp.com/terraform/language/values/variables#suppressing-values-in-cli-output)
@@ -472,4 +487,4 @@ openstack application credential delete terraform-old
 
 ---
 
-**Prochaine section** : [[05-provisioning]]
+**Prochaine section** : [[openstack-learning/05-provisioning/05-01-ansible-openstack]]

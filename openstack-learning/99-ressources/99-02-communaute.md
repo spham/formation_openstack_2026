@@ -4,6 +4,10 @@
 
 La communauté OpenStack est l'une des plus grandes communautés open source au monde. Participer à cette communauté offre de nombreux avantages : support technique, networking professionnel, contribution au projet, et veille technologique. Cette page présente les différents canaux de communication et moyens de participation.
 
+## Prérequis
+
+Aucun - ressource consultable à tout moment
+
 ## Canaux de Communication
 
 ### IRC / Matrix
@@ -155,6 +159,14 @@ graph LR
 - **Pays**: 180+
 - **Commits**: 500,000+
 
+## Checkpoint
+
+- [ ] J'ai créé un compte sur Ask OpenStack ou Discourse pour poser mes questions
+- [ ] Je me suis inscrit à la mailing list openstack-announce pour les annonces importantes
+- [ ] J'ai exploré les canaux IRC/Matrix pertinents pour mes besoins (#openstack, #openstack-kolla)
+- [ ] J'ai consulté le calendrier des événements OpenStack et OpenInfra Days
+- [ ] Je connais le processus de contribution via Gerrit si je souhaite contribuer
+
 ---
 
-**Voir aussi**: [[99-01-liens-documentation]] | [[99-03-certifications]]
+**Voir aussi**: [[openstack-learning/99-ressources/99-01-liens-documentation|99-01-liens-documentation]] | [[openstack-learning/99-ressources/99-03-certifications|99-03-certifications]]

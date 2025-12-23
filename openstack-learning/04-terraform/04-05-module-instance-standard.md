@@ -6,6 +6,14 @@ Les modules Terraform permettent d'encapsuler et de réutiliser des configuratio
 
 Ce module est conçu pour être flexible et couvrir la majorité des cas d'usage de déploiement d'instances dans OpenStack.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-02-ressources-compute|04-02 Ressources Compute]]
+- Avoir complété [[openstack-learning/04-terraform/04-03-ressources-reseau|04-03 Ressources Réseau]]
+- Avoir complété [[openstack-learning/04-terraform/04-04-ressources-stockage|04-04 Ressources Stockage]]
+- Comprendre les concepts de modules Terraform (variables, outputs)
+- Savoir structurer un projet Terraform avec modules réutilisables
+
 ## Structure du Module
 
 ```
@@ -397,6 +405,14 @@ output "database_ip" {
 }
 ```
 
+## Checkpoint
+
+- [ ] J'ai créé mon premier module Terraform réutilisable
+- [ ] Je comprends la structure variables.tf, main.tf, outputs.tf
+- [ ] J'ai testé le module avec différentes configurations (boot from volume, floating IP, volumes additionnels)
+- [ ] Je sais utiliser dynamic blocks pour gérer les configurations conditionnelles
+- [ ] J'ai déployé plusieurs instances en utilisant le même module
+
 ## Ressources
 
 - [Terraform Modules](https://developer.hashicorp.com/terraform/language/modules)
@@ -404,4 +420,4 @@ output "database_ip" {
 
 ---
 
-**Prochaine étape** : [[04-06-module-reseau-projet]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-06-module-reseau-projet]]

@@ -6,6 +6,13 @@ Les ressources de stockage block (Cinder) permettent de gérer des volumes persi
 
 Cette documentation couvre la création et gestion de volumes, les snapshots, les volume types, et l'intégration avec les instances.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-01-terraform-provider-config|04-01 Configuration du Provider]]
+- Comprendre les concepts Cinder : [[openstack-learning/01-concepts/01-05-cinder-stockage|Cinder Stockage]]
+- Connaître les différences entre volumes persistants et stockage éphémère
+- Avoir des instances créées pour tester l'attachement
+
 ## Points à Apprendre
 
 ### [[Volumes basiques]]
@@ -279,6 +286,14 @@ resource "openstack_blockstorage_volume_v3" "critical" {
 | "Snapshot not found" | Snapshot supprimé | Vérifier l'existence |
 | "Volume still creating" | Timeout | Augmenter timeout ou attendre |
 
+## Checkpoint
+
+- [ ] J'ai créé des volumes Cinder avec Terraform
+- [ ] Je sais attacher et détacher des volumes aux instances
+- [ ] J'ai testé la création de snapshots de volumes
+- [ ] Je comprends la configuration boot from volume avec block_device
+- [ ] Je sais gérer des volumes multiples avec for_each et les monter via user_data
+
 ## Ressources
 
 - [openstack_blockstorage_volume_v3](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/blockstorage_volume_v3)
@@ -286,4 +301,4 @@ resource "openstack_blockstorage_volume_v3" "critical" {
 
 ---
 
-**Prochaine étape** : [[04-05-module-instance-standard]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-05-module-instance-standard]]

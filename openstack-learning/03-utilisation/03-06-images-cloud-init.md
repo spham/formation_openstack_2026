@@ -8,6 +8,14 @@ Cloud-init est l'outil de configuration automatique qui s'exécute au premier d�
 
 Utiliser des images cloud officielles avec cloud-init est essentiel pour l'automatisation. Cela permet de créer des instances configurées et prêtes à l'emploi en quelques minutes, sans intervention manuelle.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-02-commandes-essentielles|Maîtrise des commandes OpenStack de base]]
+- [[openstack-learning/01-concepts/01-04-glance-images|Compréhension du service Glance]]
+- Connaissance de base de YAML
+- Expérience avec le provisioning d'instances OpenStack
+
 ## Points à Apprendre
 
 ### [[Images cloud officielles]]
@@ -418,6 +426,15 @@ curl http://169.254.169.254/openstack/latest/user_data
 | Permission denied | Mauvais owner/permissions | Vérifier write_files |
 | Script non exécuté | Pas de shebang | Ajouter `#!/bin/bash` |
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez télécharger et uploader des images cloud officielles vers Glance
+- [ ] Comprenez l'architecture et le fonctionnement de cloud-init
+- [ ] Maîtrisez la syntaxe cloud-config YAML et les directives courantes (users, packages, write_files, runcmd)
+- [ ] Avez créé et testé au moins 3 configurations cloud-init différentes
+- [ ] Savez debugger cloud-init en consultant les logs et analyser les erreurs
+
 ## Ressources
 
 - [Cloud-Init Documentation](https://cloudinit.readthedocs.io/)
@@ -427,4 +444,4 @@ curl http://169.254.169.254/openstack/latest/user_data
 
 ---
 
-**Prochaine étape** : [[03-07-creation-images-custom]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-07-creation-images-custom]]

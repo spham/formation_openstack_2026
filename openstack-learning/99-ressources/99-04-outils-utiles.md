@@ -4,6 +4,10 @@
 
 Au-delà des outils officiels OpenStack, de nombreux outils tiers facilitent l'administration, le déploiement, le monitoring et le troubleshooting. Cette page recense les outils les plus utiles classés par catégorie.
 
+## Prérequis
+
+Aucun - ressource consultable à tout moment
+
 ## Déploiement
 
 ### Kolla-Ansible
@@ -309,6 +313,14 @@ for project in conn.identity.projects():
 | Images | Packer | DIB |
 | Orchestration | Heat | Terraform |
 
+## Checkpoint
+
+- [ ] J'ai identifié les outils pertinents pour mes besoins (déploiement, IaC, monitoring)
+- [ ] J'ai installé python-openstackclient et openstacksdk dans mon environnement
+- [ ] Je connais la différence entre DevStack, MicroStack et Kolla-Ansible
+- [ ] J'ai exploré le Terraform Provider OpenStack et la collection Ansible openstack.cloud
+- [ ] J'ai consulté les outils de monitoring (Prometheus/Grafana) et de debugging (Rally/Tempest)
+
 ---
 
-**Voir aussi**: [[99-01-liens-documentation]] | [[99-05-glossaire]]
+**Voir aussi**: [[openstack-learning/99-ressources/99-01-liens-documentation|99-01-liens-documentation]] | [[openstack-learning/99-ressources/99-05-glossaire|99-05-glossaire]]

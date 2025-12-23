@@ -8,6 +8,15 @@ Kolla-Ansible fournit un script `init-runonce` qui automatise cette initialisati
 
 Cette documentation couvre l'initialisation standard avec init-runonce, puis la personnalisation pour créer une infrastructure de base adaptée à votre contexte : images Ubuntu/Debian, flavors pratiques, et configuration réseau pour accès externe.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-05-deploiement-premiere-fois|Premier déploiement]]
+- Un déploiement OpenStack fonctionnel avec tous les services actifs
+- Les fichiers credentials (`/etc/kolla/admin-openrc.sh` et `clouds.yaml`)
+- Une compréhension des concepts réseau Neutron (voir [[openstack-learning/01-concepts/01-05-neutron-reseau|Neutron réseau]])
+
 ## Points à Apprendre
 
 ### [[Script init-runonce]]
@@ -408,6 +417,16 @@ sudo ip netns exec qrouter-$ROUTER_ID ping -c 1 8.8.8.8
 | Image boot failed | Format incorrect | Vérifier disk-format qcow2 |
 | SSH timeout | Security group | Ajouter règle port 22 |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Avez créé un réseau externe (external-net) avec le bon subnet
+- [ ] Avez créé un réseau privé et un routeur connecté aux deux réseaux
+- [ ] Avez téléchargé et enregistré au moins une image cloud (Ubuntu ou CirrOS)
+- [ ] Avez créé des flavors adaptés à vos besoins
+- [ ] Avez testé la création d'une instance simple et sa connectivité
+
 ## Ressources
 
 - [OpenStack Networking Guide](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html)
@@ -416,4 +435,4 @@ sudo ip netns exec qrouter-$ROUTER_ID ping -c 1 8.8.8.8
 
 ---
 
-**Prochaine étape** : [[02-07-neutron-openvswitch]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-07-neutron-openvswitch|Configuration Neutron avec Open vSwitch]]

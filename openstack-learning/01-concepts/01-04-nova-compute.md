@@ -8,6 +8,10 @@ Nova ne virtualise pas directement : il s'appuie sur des hyperviseurs comme KVM/
 
 Le processus de création d'une instance implique plusieurs composants Nova : l'API reçoit la requête, le Scheduler choisit le meilleur nœud de calcul, le Conductor orchestre les appels aux autres services (Glance, Neutron, Cinder), et le Compute crée effectivement la VM via l'hyperviseur. Comprendre ce flux est essentiel pour diagnostiquer les problèmes de provisioning.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Authentification et gestion des projets
+
 ## Points à Apprendre
 
 ### [[Composants Nova]]
@@ -402,6 +406,15 @@ openstack server show my-instance -c fault
 - [Scheduler Filters](https://docs.openstack.org/nova/latest/admin/scheduling.html)
 - [Live Migration](https://docs.openstack.org/nova/latest/admin/live-migration.html)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends le rôle de chaque composant Nova (API, Scheduler, Conductor, Compute)
+- [ ] Je sais créer des flavors avec différentes configurations de ressources
+- [ ] Je comprends le flux complet de création d'une instance
+- [ ] Je connais les différents états d'une instance (ACTIVE, SHUTOFF, ERROR, etc.)
+- [ ] J'ai testé les opérations de base : créer, arrêter, démarrer, supprimer une instance
+
 ---
 
-**Prochaine étape** : [[01-05-neutron-reseau]]
+**Prochaine étape** : [[01-concepts/01-05-neutron-reseau|Neutron - Service Réseau]]

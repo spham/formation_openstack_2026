@@ -8,6 +8,10 @@ OpenStack est une plateforme gourmande en ressources, notamment en RAM et en CPU
 
 Pour un déploiement "all-in-one" (tous les services sur une seule machine), il faut anticiper les besoins du control plane OpenStack lui-même, plus les ressources nécessaires aux VMs que vous créerez. Le ratio recommandé est de réserver environ 30-40% des ressources pour OpenStack et le reste pour les workloads.
 
+## Prérequis
+
+- Aucun - c'est le premier module de la formation
+
 ## Points à Apprendre
 
 ### [[Comparatif des gammes Hetzner]]
@@ -137,6 +141,13 @@ graph LR
 - [Hetzner Robot API](https://robot.your-server.de/doc/webservice/en.html)
 - [OpenStack Hardware Requirements](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html#host-machine-requirements)
 
+## Checkpoint
+
+- [ ] Je sais choisir le serveur Hetzner adapté à mon besoin (AX41/AX52/AX102)
+- [ ] Je comprends le ratio ressources OpenStack vs workloads (30-40% / 60-70%)
+- [ ] J'ai vérifié les spécifications de mon serveur avec `lscpu` et `free -h`
+- [ ] Je comprends pourquoi NVMe est recommandé pour OpenStack
+
 ---
 
-**Prochaine étape** : [[00-02-configuration-reseau-hetzner]]
+**Prochaine étape** : [[openstack-learning/00-prerequis/00-02-configuration-reseau-hetzner]]

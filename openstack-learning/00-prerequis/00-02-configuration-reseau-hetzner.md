@@ -8,6 +8,10 @@ Hetzner propose plusieurs options réseau : l'IP principale du serveur, des IPs 
 
 Le réseau OpenStack via Neutron ajoutera une couche d'abstraction supplémentaire avec des bridges virtuels (OVS ou Linux Bridge). Cette superposition de réseaux virtuels sur le réseau physique Hetzner nécessite une planification minutieuse des plages d'adresses et des VLANs.
 
+## Prérequis
+
+- [[openstack-learning/00-prerequis/00-01-choix-serveur-hetzner]] - Serveur Hetzner commandé et livré
+
 ## Points à Apprendre
 
 ### [[Architecture réseau Hetzner]]
@@ -244,6 +248,14 @@ kolla_external_vip_address: "xxx.xxx.xxx.100"  # VIP externe
 - [Netplan Documentation](https://netplan.io/reference)
 - [OpenStack Neutron Networking](https://docs.openstack.org/neutron/latest/admin/intro-os-networking.html)
 
+## Checkpoint
+
+- [ ] Je sais identifier l'IP principale et les IPs failover de mon serveur
+- [ ] Je comprends la différence entre IP principale et floating IPs pour OpenStack
+- [ ] J'ai configuré netplan avec `on-link: true` pour le gateway Hetzner
+- [ ] J'ai testé `netplan try` avant d'appliquer définitivement ma configuration
+- [ ] Je sais utiliser l'API Robot pour gérer les IPs failover
+
 ---
 
-**Prochaine étape** : [[00-03-preparation-os-base]]
+**Prochaine étape** : [[openstack-learning/00-prerequis/00-03-preparation-os-base]]

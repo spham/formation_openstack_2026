@@ -8,6 +8,10 @@ Avec un registry local, vous téléchargez les images une seule fois, puis les d
 
 Kolla-Ansible peut construire ses propres images depuis les sources ou utiliser des images pré-construites. Pour un déploiement rapide, nous utiliserons les images officielles pré-construites et les mirorerons dans notre registry local. Cette approche combine la fiabilité des images officielles avec la rapidité d'un accès local.
 
+## Prérequis
+
+- [[openstack-learning/00-prerequis/00-03-preparation-os-base]] - Docker installé et configuré
+
 ## Points à Apprendre
 
 ### [[Architecture Docker Registry]]
@@ -403,6 +407,14 @@ rsync -avz /opt/registry/data/ backup-server:/backups/registry/
 - [Quay.io Kolla Images](https://quay.io/organization/openstack.kolla)
 - [Registry UI](https://github.com/Joxit/docker-registry-ui)
 
+## Checkpoint
+
+- [ ] Je sais déployer un registry Docker local avec docker-compose
+- [ ] Je comprends pourquoi un registry local accélère les déploiements Kolla
+- [ ] J'ai synchronisé les images Kolla depuis quay.io vers mon registry local
+- [ ] J'ai configuré `insecure-registries` dans daemon.json
+- [ ] J'ai testé `curl http://localhost:5000/v2/_catalog` avec succès
+
 ---
 
-**Prochaine étape** : [[01-01-architecture-openstack]]
+**Prochaine étape** : [[openstack-learning/01-concepts/01-01-architecture-openstack]]

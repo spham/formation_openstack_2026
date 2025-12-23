@@ -8,6 +8,15 @@ La pipeline typique comprend : validation du code (lint, format), plan Terraform
 
 Cette documentation présente une pipeline complète intégrant tous les outils de provisioning avec les bonnes pratiques de sécurité et de gestion des environnements.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-06-integration-terraform-ansible|05-06 : Intégration Terraform-Ansible]] - Comprendre l'orchestration
+- Maîtriser GitLab CI/CD (voir [[openstack-learning/04-terraform/04-06-pipeline-gitlab-ci|04-06 : GitLab CI avec Terraform]])
+- Connaître les concepts GitOps et Infrastructure as Code
+- Savoir gérer les secrets et variables CI/CD dans GitLab
+
 ## Points à Apprendre
 
 ### [[Structure pipeline]]
@@ -612,6 +621,16 @@ ANSIBLE_VAULT_PASSWORD: xxx (Protected, Masked)
 - [GitLab Terraform Integration](https://docs.gitlab.com/ee/user/infrastructure/iac/)
 - [GitLab Environments](https://docs.gitlab.com/ee/ci/environments/)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai créé une pipeline GitLab CI complète (validate, plan, deploy, configure, test)
+- [ ] Je comprends la gestion des environnements (dev, staging, production) dans GitLab
+- [ ] J'ai configuré les artifacts et dependencies entre jobs
+- [ ] Je sais protéger les environnements de production avec des approbations manuelles
+- [ ] J'ai intégré Terraform state backend GitLab et les variables protégées
+
 ---
 
-**Prochaine étape** : [[05-08-deploiement-kubernetes]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-08-deploiement-kubernetes|Déploiement Kubernetes sur OpenStack]]

@@ -8,6 +8,14 @@ GitLab offre des fonctionnalités natives pour Terraform : backend HTTP pour l'�
 
 Cette documentation présente une pipeline complète pour gérer l'infrastructure OpenStack, du lint au destroy, avec les bonnes pratiques de sécurité et les patterns pour environnements multiples.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-05-module-instance-standard|04-05 Module Instance Standard]]
+- Accès à une instance GitLab (gitlab.com ou self-hosted)
+- Connaissance de base de GitLab CI/CD (.gitlab-ci.yml, stages, jobs)
+- Projet Git avec code Terraform fonctionnel
+- Credentials OpenStack pour la CI
+
 ## Points à Apprendre
 
 ### [[Configuration pipeline]]
@@ -539,6 +547,14 @@ Dans GitLab → Settings → CI/CD → Environments:
 | "Variable not set" | Secret manquant | Configurer dans CI/CD Settings |
 | "Permission denied" | Environnement protégé | Vérifier les droits utilisateur |
 
+## Checkpoint
+
+- [ ] J'ai configuré une pipeline GitLab CI/CD pour Terraform
+- [ ] Je comprends les stages validate, plan, apply et leur ordre d'exécution
+- [ ] J'ai testé le backend state HTTP de GitLab
+- [ ] Je sais configurer des environnements protégés avec approbations
+- [ ] J'ai implémenté le workflow avec merge requests et plan automatique
+
 ## Ressources
 
 - [GitLab Terraform Integration](https://docs.gitlab.com/ee/user/infrastructure/iac/)
@@ -547,4 +563,4 @@ Dans GitLab → Settings → CI/CD → Environments:
 
 ---
 
-**Prochaine étape** : [[04-09-secrets-management]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-09-secrets-management]]

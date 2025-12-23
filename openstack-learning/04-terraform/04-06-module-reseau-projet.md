@@ -8,6 +8,13 @@ L'approche modulaire permet de déployer rapidement des environnements identique
 
 Ce module est conçu pour s'intégrer avec le module compute-instance, fournissant les IDs de réseau et security groups nécessaires au déploiement d'instances.
 
+## Prérequis
+
+- Avoir complété [[openstack-learning/04-terraform/04-03-ressources-reseau|04-03 Ressources Réseau]]
+- Comprendre la composition de modules Terraform
+- Connaître les patterns de réseaux multi-tier
+- Savoir utiliser les outputs d'un module dans un autre
+
 ## Structure du Module
 
 ```
@@ -532,6 +539,14 @@ output "all_network_ids" {
 | "Security group rule exists" | Règle dupliquée | Vérifier les règles existantes |
 | "Quota exceeded" | Limite de réseaux/routeurs | Augmenter les quotas projet |
 
+## Checkpoint
+
+- [ ] J'ai créé un module réseau projet complet et réutilisable
+- [ ] Je sais générer dynamiquement des security groups avec des règles personnalisables
+- [ ] J'ai testé le déploiement d'environnements multiples (dev, staging, prod) avec for_each
+- [ ] Je comprends comment composer les modules (réseau + compute)
+- [ ] J'ai utilisé les outputs du module réseau pour déployer des instances
+
 ## Ressources
 
 - [Terraform Networking Resources](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs/resources/networking_network_v2)
@@ -539,4 +554,4 @@ output "all_network_ids" {
 
 ---
 
-**Prochaine étape** : [[04-07-data-sources]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-07-data-sources]]

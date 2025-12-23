@@ -8,6 +8,10 @@ Cependant, si vous déployez d'abord OpenStack dans une VM de test (par exemple 
 
 Sur les serveurs dédiés Hetzner, les processeurs AMD Ryzen et Intel Xeon supportent nativement la virtualisation. La nested virtualization est généralement activée par défaut sur les kernels récents, mais il est important de vérifier et comprendre cette configuration pour éviter des erreurs de type "No valid host was found" lors de la création d'instances.
 
+## Prérequis
+
+- [[openstack-learning/00-prerequis/00-03-preparation-os-base]] - Ubuntu Server installé et configuré
+
 ## Points à Apprendre
 
 ### [[Extensions CPU virtualisation]]
@@ -294,6 +298,14 @@ kvm-ok 2>/dev/null || echo "cpu-checker non installé"
 - [OpenStack Nova Hypervisors](https://docs.openstack.org/nova/latest/admin/configuration/hypervisors.html)
 - [Nested Virtualization](https://www.linux-kvm.org/page/Nested_Guests)
 
+## Checkpoint
+
+- [ ] Je sais vérifier les flags de virtualisation CPU (vmx/svm)
+- [ ] Je comprends la différence entre KVM natif et nested virtualization
+- [ ] J'ai vérifié que `/dev/kvm` existe et est accessible
+- [ ] J'ai testé `kvm-ok` avec un résultat positif
+- [ ] Je sais activer nested virtualization si nécessaire
+
 ---
 
-**Prochaine étape** : [[00-05-docker-registry-local]]
+**Prochaine étape** : [[openstack-learning/00-prerequis/00-05-docker-registry-local]]

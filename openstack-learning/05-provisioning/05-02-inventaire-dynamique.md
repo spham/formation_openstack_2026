@@ -8,6 +8,15 @@ Le plugin d'inventaire OpenStack récupère non seulement la liste des instances
 
 Cette documentation explique la configuration de l'inventaire dynamique, le filtrage des instances, le groupement par métadonnées, et les patterns pour environnements complexes.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-01-ansible-avec-openstack|05-01 : Ansible avec OpenStack]] - Installation et configuration de base
+- Comprendre le concept d'inventaire Ansible (statique vs dynamique)
+- Avoir des instances OpenStack avec des métadonnées définies
+- Connaître la syntaxe YAML et les filtres Jinja2
+
 ## Points à Apprendre
 
 ### [[Configuration du plugin]]
@@ -477,6 +486,16 @@ ansible -i inventory/openstack.yml role_webserver --list-hosts
 - [Ansible Dynamic Inventory](https://docs.ansible.com/ansible/latest/inventory_guide/intro_dynamic_inventory.html)
 - [Constructed Inventory](https://docs.ansible.com/ansible/latest/collections/ansible/builtin/constructed_inventory.html)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai configuré un inventaire dynamique OpenStack et listé mes instances
+- [ ] Je comprends le fonctionnement des keyed_groups et du groupement automatique
+- [ ] J'ai filtré des instances par métadonnées (role, environment)
+- [ ] Je sais utiliser compose pour définir ansible_host et variables personnalisées
+- [ ] J'ai testé le cache de l'inventaire pour améliorer les performances
+
 ---
 
-**Prochaine étape** : [[05-03-modules-openstack-ansible]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-03-modules-openstack-ansible|Modules OpenStack pour Ansible]]

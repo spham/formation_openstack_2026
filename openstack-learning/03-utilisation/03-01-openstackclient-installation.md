@@ -8,6 +8,14 @@ Le client unifié a remplacé les anciens clients spécifiques par service (nova
 
 L'authentification se fait soit via des variables d'environnement (fichier openrc), soit via un fichier `clouds.yaml` qui permet de gérer plusieurs clouds et projets facilement. Le format clouds.yaml est recommandé car plus flexible et plus facile à versionner.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/02-deploiement/02-07-verification-deploiement|Déploiement OpenStack terminé]] avec Kolla-Ansible
+- Accès réseau au serveur OpenStack depuis votre poste de travail
+- Fichier `/etc/kolla/admin-openrc.sh` généré par Kolla-Ansible
+- Connaissance de base de Python et des environnements virtuels
+
 ## Points à Apprendre
 
 ### [[Installation du client]]
@@ -388,6 +396,15 @@ echo "=== Configuration OK ==="
 | "Connection refused" | URL incorrecte | Vérifier OS_AUTH_URL |
 | Command not found | Client non installé | `pip install python-openstackclient` |
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Avez installé python-openstackclient dans un environnement virtuel
+- [ ] Savez créer et configurer un fichier `clouds.yaml` avec plusieurs clouds
+- [ ] Comprenez la différence entre les variables d'environnement (openrc) et clouds.yaml
+- [ ] Avez configuré l'autocomplétion bash/zsh pour le client OpenStack
+- [ ] Avez testé avec succès l'authentification (`openstack token issue`)
+
 ## Ressources
 
 - [OpenStackClient Documentation](https://docs.openstack.org/python-openstackclient/latest/)
@@ -396,4 +413,4 @@ echo "=== Configuration OK ==="
 
 ---
 
-**Prochaine étape** : [[03-02-commandes-essentielles]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-02-commandes-essentielles]]

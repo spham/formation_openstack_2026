@@ -8,6 +8,15 @@ Cette étape est idempotente : vous pouvez la relancer plusieurs fois sans probl
 
 Pour un déploiement all-in-one, le bootstrap configure localhost. En multi-node, il s'exécute sur tous les hôtes de l'inventaire via SSH. Les tâches incluent l'installation de Docker, la configuration du storage driver, les réglages système (sysctl, limites), et la préparation des répertoires.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-03-globals-yml-configuration|Configuration globals.yml]]
+- Un fichier globals.yml correctement configuré
+- Un accès SSH root ou sudo au serveur
+- Au moins 50GB d'espace disque libre sur `/var`
+
 ## Points à Apprendre
 
 ### [[Prérequis avant bootstrap]]
@@ -343,6 +352,16 @@ kolla-ansible -i /etc/kolla/all-in-one bootstrap-servers \
 | Disk space | ☐ | `df -h /var` |
 | Memory | ☐ | `free -h` |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Avez exécuté avec succès `kolla-ansible bootstrap-servers`
+- [ ] Docker est installé et fonctionne (`docker --version` et `docker ps`)
+- [ ] Le paramètre sysctl `net.ipv4.ip_forward` est à 1
+- [ ] Les répertoires `/etc/kolla` et `/var/log/kolla` existent
+- [ ] Savez où consulter les logs en cas d'erreur (`kolla-ansible -vvv`)
+
 ## Ressources
 
 - [Kolla-Ansible Quick Start](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
@@ -351,4 +370,4 @@ kolla-ansible -i /etc/kolla/all-in-one bootstrap-servers \
 
 ---
 
-**Prochaine étape** : [[02-05-deploiement-premiere-fois]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-05-deploiement-premiere-fois|Premier déploiement OpenStack]]

@@ -8,6 +8,10 @@ Cinder abstrait différents backends de stockage derrière une API uniforme. Les
 
 L'architecture de Cinder comprend trois composants : l'API qui reçoit les requêtes, le Scheduler qui choisit le backend approprié, et le Volume service qui interagit avec le backend de stockage. Sur un déploiement Kolla all-in-one avec LVM, un volume group dédié (typiquement `cinder-volumes`) est utilisé comme pool de stockage.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Quotas et isolation des volumes par projet
+
 ## Points à Apprendre
 
 ### [[Types de volumes]]
@@ -390,6 +394,15 @@ openstack server show my-instance -c volumes_attached
 - [LVM Backend](https://docs.openstack.org/cinder/latest/configuration/block-storage/drivers/lvm-volume-driver.html)
 - [Ceph RBD Backend](https://docs.openstack.org/cinder/latest/configuration/block-storage/drivers/ceph-rbd-volume-driver.html)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends la différence entre disque éphémère et volume persistant
+- [ ] Je sais créer, attacher, et détacher des volumes Cinder
+- [ ] J'ai testé la création de snapshots et la restauration depuis un snapshot
+- [ ] Je comprends le concept de boot from volume et ses avantages
+- [ ] Je sais étendre un volume et redimensionner le filesystem dans l'instance
+
 ---
 
-**Prochaine étape** : [[01-08-horizon-dashboard]]
+**Prochaine étape** : [[01-concepts/01-08-horizon-dashboard|Horizon - Dashboard Web]]

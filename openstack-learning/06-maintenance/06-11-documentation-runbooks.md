@@ -8,6 +8,13 @@ La documentation doit être maintenue à jour, testée régulièrement, et facil
 
 Cette documentation fournit les templates et bonnes pratiques pour créer une documentation opérationnelle efficace pour OpenStack.
 
+## Prérequis
+
+- Tous les modules précédents de maintenance complétés
+- Compréhension complète de l'infrastructure OpenStack
+- Expérience pratique avec les opérations quotidiennes
+- Outils de documentation (Markdown, MkDocs ou équivalent)
+
 ## Points à Apprendre
 
 ### [[Structure documentation]]
@@ -530,6 +537,14 @@ rsync -avz site/ docs-server:/var/www/docs/
 | Pas de templates | Inconsistance | Standardiser |
 | Pas de review | Erreurs non détectées | Process de review |
 
+## Checkpoint
+
+- [ ] J'ai créé une structure de documentation organisée pour mon infrastructure
+- [ ] J'ai rédigé des runbooks pour les incidents courants avec des templates standardisés
+- [ ] J'ai documenté les procédures de maintenance quotidiennes et hebdomadaires
+- [ ] J'ai mis en place un processus de review et de mise à jour de la documentation
+- [ ] J'ai rendu la documentation facilement accessible à toute l'équipe
+
 ## Ressources
 
 - [MkDocs Documentation](https://www.mkdocs.org/)
@@ -538,4 +553,4 @@ rsync -avz site/ docs-server:/var/www/docs/
 
 ---
 
-**Prochaine section** : [[99-ressources]]
+**Prochaine section** : [[openstack-learning/99-ressources/ressources-principales]]

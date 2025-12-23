@@ -8,6 +8,14 @@ Toute interaction commence par obtenir un token Keystone en envoyant vos credent
 
 Cette documentation couvre l'authentification, les appels aux principaux services, et des patterns utiles pour l'automatisation via curl.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-01-openstackclient-installation|Client OpenStack configuré]] avec accès à l'environnement
+- [[openstack-learning/01-concepts/01-03-keystone-identite|Compréhension de Keystone]] et du fonctionnement des tokens
+- Connaissance de base de HTTP/REST et JSON
+- Outils `curl` et `jq` installés sur votre poste
+
 ## Points à Apprendre
 
 ### [[Authentification Keystone]]
@@ -429,6 +437,15 @@ case "$1" in
 esac
 ```
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Savez obtenir un token d'authentification Keystone via curl
+- [ ] Comprenez la structure des requêtes API (headers, body JSON)
+- [ ] Avez réussi à lister des ressources (servers, networks) via l'API
+- [ ] Avez créé au moins une ressource (serveur ou réseau) en utilisant curl
+- [ ] Comprenez comment extraire et utiliser les endpoints du catalogue de services
+
 ## Ressources
 
 - [Keystone API Reference](https://docs.openstack.org/api-ref/identity/v3/)
@@ -439,4 +456,4 @@ esac
 
 ---
 
-**Prochaine étape** : [[03-05-sdk-python-openstacksdk]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-05-sdk-python-openstacksdk]]

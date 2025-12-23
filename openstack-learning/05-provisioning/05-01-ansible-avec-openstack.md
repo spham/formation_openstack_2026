@@ -8,6 +8,15 @@ L'intégration d'Ansible avec OpenStack va au-delà de la simple configuration p
 
 Cette documentation couvre l'installation et configuration d'Ansible pour OpenStack, les modules essentiels, et les patterns de playbooks pour la configuration d'instances.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/04-terraform/04-06-pipeline-gitlab-ci|Phase 4 : Terraform]] - Comprendre le provisioning d'infrastructure
+- Maîtriser les bases d'Ansible (playbooks, inventaire, rôles)
+- Avoir un environnement OpenStack fonctionnel avec des credentials valides
+- Connaître Python et pip pour installer les dépendances
+
 ## Points à Apprendre
 
 ### [[Installation Ansible OpenStack]]
@@ -468,6 +477,16 @@ ntp_servers:
 - [OpenStack SDK for Python](https://docs.openstack.org/openstacksdk/latest/)
 - [Ansible Best Practices](https://docs.ansible.com/ansible/latest/tips_tricks/index.html)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai installé la collection openstack.cloud et vérifié les dépendances
+- [ ] Je sais configurer clouds.yaml pour l'authentification Ansible
+- [ ] J'ai créé un playbook de provisioning avec les modules server, network, volume
+- [ ] Je comprends la différence entre hosts: localhost et hosts: all dans les playbooks
+- [ ] J'ai testé la configuration d'une instance avec un rôle Ansible
+
 ---
 
-**Prochaine étape** : [[05-02-inventaire-dynamique]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-02-inventaire-dynamique|Inventaire Dynamique OpenStack]]

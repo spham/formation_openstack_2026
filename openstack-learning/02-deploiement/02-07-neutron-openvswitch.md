@@ -8,6 +8,15 @@ La configuration réseau est souvent la partie la plus délicate d'un déploieme
 
 Cette documentation explique l'architecture réseau OVS dans Kolla, les bridges à configurer, et comment mapper votre réseau Hetzner sur les concepts OpenStack (provider networks, external networks).
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-05-deploiement-premiere-fois|Premier déploiement]]
+- Un déploiement OpenStack avec Neutron openvswitch-agent actif
+- Une compréhension des concepts réseau de base (bridges, VLANs, tunnels)
+- Des connaissances sur le réseau Hetzner et vos IPs failover
+
 ## Points à Apprendre
 
 ### [[Architecture OVS]]
@@ -378,6 +387,16 @@ echo -e "\n=== Fin diagnostic ==="
 | Module OVS manquant | Container crash | modprobe openvswitch |
 | MTU incorrect | Packets drops | Configurer MTU 1450 pour VXLAN |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Comprenez l'architecture OVS avec les bridges br-int, br-ex et br-tun
+- [ ] Savez lister les bridges OVS avec `ovs-vsctl show`
+- [ ] Comprenez le mapping physnet1 vers br-ex dans globals.yml
+- [ ] Savez inspecter les namespaces réseau avec `ip netns list`
+- [ ] Pouvez diagnostiquer la connectivité dans un namespace routeur
+
 ## Ressources
 
 - [Neutron OVS Configuration](https://docs.openstack.org/neutron/latest/admin/config-ovs-dpdk.html)
@@ -386,4 +405,4 @@ echo -e "\n=== Fin diagnostic ==="
 
 ---
 
-**Prochaine étape** : [[02-08-floating-ip-setup]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-08-floating-ip-setup|Configuration des Floating IPs]]

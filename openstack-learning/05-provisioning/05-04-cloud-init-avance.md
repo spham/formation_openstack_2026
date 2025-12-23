@@ -8,6 +8,15 @@ Au-delà des usages basiques (packages, fichiers), cloud-init supporte des fonct
 
 Cette documentation couvre les formats user-data, les modules cloud-init avancés, les patterns de configuration, et le debugging.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir des connaissances de base sur cloud-init (voir [[openstack-learning/03-utilisation/03-03-instances-cli|Phase 3 : Utilisation basique]])
+- Comprendre la syntaxe YAML et les scripts bash
+- Connaître le templating Jinja2 (pour intégration Terraform)
+- Avoir déjà créé des instances avec user-data simple
+
 ## Points à Apprendre
 
 ### [[Formats user-data]]
@@ -544,6 +553,16 @@ resource "null_resource" "wait_cloud_init" {
 - [Cloud-Config Examples](https://cloudinit.readthedocs.io/en/latest/reference/examples.html)
 - [Module Reference](https://cloudinit.readthedocs.io/en/latest/reference/modules.html)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai créé un cloud-config avancé avec write_files, users, et packages
+- [ ] Je sais gérer les disques avec disk_setup, fs_setup, et mounts
+- [ ] J'ai utilisé le format multi-part MIME pour combiner plusieurs configurations
+- [ ] Je comprends les phases cloud-init (local, network, config, final)
+- [ ] Je sais débugger cloud-init avec les logs et les commandes de diagnostic
+
 ---
 
-**Prochaine étape** : [[05-05-packer-images-openstack]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-05-packer-images-openstack|Packer pour Images OpenStack]]

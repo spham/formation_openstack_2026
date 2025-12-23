@@ -8,6 +8,13 @@ Kolla-Ansible déploie optionnellement une stack de monitoring complète (Promet
 
 Cette documentation couvre l'architecture de monitoring, la configuration de Prometheus pour OpenStack, les dashboards Grafana essentiels, et la mise en place d'alertes pertinentes.
 
+## Prérequis
+
+- [[openstack-learning/02-deploiement/02-01-kolla-ansible-bases|Déploiement OpenStack fonctionnel avec Kolla-Ansible]]
+- Accès SSH aux nœuds du cluster
+- Compréhension des concepts de monitoring (métriques, alertes)
+- Notions de PromQL et visualisation de données
+
 ## Points à Apprendre
 
 ### [[Architecture monitoring]]
@@ -493,6 +500,14 @@ mysql_global_status_threads_connected
 | "Storage full" | Rétention trop longue | Ajuster prometheus_retention |
 | "Alert not firing" | Expression incorrecte | Tester avec PromQL |
 
+## Checkpoint
+
+- [ ] Je comprends l'architecture de monitoring avec Prometheus et Grafana
+- [ ] J'ai déployé la stack de monitoring avec Kolla-Ansible
+- [ ] J'ai configuré les exporters pour tous les services OpenStack
+- [ ] J'ai créé des dashboards Grafana pertinents pour mon infrastructure
+- [ ] J'ai testé les règles d'alerte et configuré Alertmanager
+
 ## Ressources
 
 - [Prometheus Documentation](https://prometheus.io/docs/)
@@ -502,4 +517,4 @@ mysql_global_status_threads_connected
 
 ---
 
-**Prochaine étape** : [[06-02-logging-centralise]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-02-logging-centralise]]

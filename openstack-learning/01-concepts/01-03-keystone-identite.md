@@ -8,6 +8,11 @@ Le modèle d'identité de Keystone repose sur plusieurs concepts clés : les dom
 
 Keystone supporte plusieurs backends d'authentification : base de données locale (SQL), LDAP/Active Directory, et fédération d'identité (SAML, OpenID Connect). Pour un déploiement simple, le backend SQL suffit. Les tokens Fernet, chiffrés et sans état côté serveur, sont le format recommandé pour leur performance et sécurité.
 
+## Prérequis
+
+- [[01-concepts/01-01-architecture-openstack|Architecture OpenStack]] - Rôle de Keystone dans l'architecture
+- [[01-concepts/01-02-api-rest-principes|API REST OpenStack]] - Authentification et tokens
+
 ## Points à Apprendre
 
 ### [[Domaines et projets]]
@@ -398,6 +403,15 @@ openstack project list
 - [Policy Configuration](https://docs.openstack.org/oslo.policy/latest/)
 - [Fernet Tokens](https://docs.openstack.org/keystone/latest/admin/fernet-token-faq.html)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends la hiérarchie domaine > projet > utilisateur
+- [ ] Je sais créer des utilisateurs, projets, et assigner des rôles
+- [ ] Je connais la différence entre les rôles admin, member, et reader
+- [ ] J'ai testé l'authentification via clouds.yaml
+- [ ] Je comprends le fonctionnement des tokens Fernet et leur durée de vie
+
 ---
 
-**Prochaine étape** : [[01-04-nova-compute]]
+**Prochaine étape** : [[01-concepts/01-04-nova-compute|Nova - Service Compute]]

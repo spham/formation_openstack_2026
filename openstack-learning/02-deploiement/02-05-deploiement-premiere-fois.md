@@ -8,6 +8,15 @@ Le déploiement se déroule en plusieurs phases : pull des images Docker, créat
 
 Cette documentation couvre les étapes prechecks et deploy, les erreurs les plus courantes et leurs solutions, ainsi que les commandes de validation post-déploiement.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-04-bootstrap-servers|Bootstrap des serveurs]]
+- Un système bootstrapé avec Docker fonctionnel
+- Au moins 1-2 heures devant vous (le déploiement est long)
+- Une connexion Internet stable pour télécharger les images Docker
+
 ## Points à Apprendre
 
 ### [[Prechecks]]
@@ -385,6 +394,16 @@ echo "Password: ${ADMIN_PASS}"
 | Keystone 503 | Service pas ready | Attendre, vérifier logs |
 | Horizon 500 | Memcached/Keystone issue | Vérifier chaîne de dépendances |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Avez exécuté avec succès `kolla-ansible prechecks` sans erreurs critiques
+- [ ] Avez déployé OpenStack avec `kolla-ansible deploy` (tous les conteneurs running)
+- [ ] Avez exécuté `kolla-ansible post-deploy` et obtenu les fichiers credentials
+- [ ] Pouvez émettre un token avec `openstack token issue`
+- [ ] Tous les endpoints sont listés dans le catalogue (`openstack endpoint list`)
+
 ## Ressources
 
 - [Kolla-Ansible Deployment Guide](https://docs.openstack.org/kolla-ansible/latest/user/quickstart.html)
@@ -393,4 +412,4 @@ echo "Password: ${ADMIN_PASS}"
 
 ---
 
-**Prochaine étape** : [[02-06-post-deploy-init]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-06-post-deploy-init|Initialisation post-déploiement]]

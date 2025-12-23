@@ -8,6 +8,15 @@ Chaque module est idempotent : exécuter un playbook plusieurs fois produit le m
 
 Cette documentation présente les modules les plus utilisés par catégorie, avec des exemples pratiques pour le provisioning d'infrastructure complète.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-02-inventaire-dynamique|05-02 : Inventaire Dynamique]] - Comprendre la découverte d'instances
+- Maîtriser les playbooks Ansible (tasks, loops, register, when)
+- Connaître les services OpenStack de base (Compute, Network, Storage, Identity)
+- Savoir utiliser la CLI OpenStack pour vérifier les ressources créées
+
 ## Points à Apprendre
 
 ### [[Modules Compute]]
@@ -571,6 +580,16 @@ graph TD
 - [Module Index](https://docs.ansible.com/ansible/latest/collections/openstack/cloud/#modules)
 - [OpenStack SDK](https://docs.openstack.org/openstacksdk/latest/)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai utilisé les modules server, network, subnet, router pour créer une infrastructure
+- [ ] Je sais gérer les security groups et leurs règles avec Ansible
+- [ ] J'ai créé et attaché des volumes avec les modules volume et server_volume
+- [ ] Je comprends l'idempotence des modules (state: present)
+- [ ] J'ai écrit un playbook complet de provisioning d'infrastructure
+
 ---
 
-**Prochaine étape** : [[05-04-cloud-init-avance]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-04-cloud-init-avance|Cloud-Init Avancé]]

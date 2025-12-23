@@ -8,6 +8,14 @@ L'architecture d'OpenStack suit le modèle "shared-nothing" : chaque service est
 
 Les services OpenStack sont organisés en couches : les services d'infrastructure (compute, storage, network), les services de support (identity, image, placement), et les services optionnels (orchestration, containers, bare-metal). Pour un déploiement minimal fonctionnel, seuls 6 services sont absolument nécessaires : Keystone, Glance, Placement, Nova, Neutron, et optionnellement Horizon pour l'interface web.
 
+## Prérequis
+
+Avant de commencer cette section, vous devez avoir complété la Phase 0 :
+- [[00-01-hetzner-serveurs-dedies|Serveurs dédiés Hetzner]] - Commande et configuration des serveurs
+- [[00-02-reseau-vswitch|Réseau et vSwitch]] - Concepts réseau Hetzner
+- [[00-03-installation-os|Installation OS]] - Debian/Ubuntu configuré
+- [[00-04-preparation-kolla|Préparation pour Kolla-Ansible]] - Prérequis système
+
 ## Points à Apprendre
 
 ### [[Services Core OpenStack]]
@@ -317,6 +325,15 @@ openstack resource provider list
 - [Release Schedule](https://releases.openstack.org/)
 - [API Reference](https://docs.openstack.org/api-quick-start/)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends la différence entre les services core et optionnels d'OpenStack
+- [ ] Je sais identifier les composants d'infrastructure (Nova, Neutron, Cinder) et de support (Keystone, Placement)
+- [ ] Je comprends le flux de création d'une instance et les services impliqués
+- [ ] Je connais la différence entre un déploiement all-in-one et multi-node
+- [ ] Je sais interpréter la sortie des commandes de diagnostic (service list, endpoint list)
+
 ---
 
-**Prochaine étape** : [[01-02-api-rest-principes]]
+**Prochaine étape** : [[01-concepts/01-02-api-rest-principes|API REST OpenStack - Principes et Utilisation]]

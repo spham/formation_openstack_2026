@@ -8,6 +8,15 @@ La configuration all-in-one est parfaite pour un lab, du développement, ou un e
 
 Sur votre serveur Hetzner (AX41/AX52/AX102), l'inventaire all-in-one utilisera localhost avec une connexion locale Ansible. Les groupes de l'inventaire (control, network, compute, storage) seront tous mappés sur ce même hôte.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-01-kolla-ansible-introduction|Introduction à Kolla-Ansible]]
+- Kolla-Ansible installé dans un environnement virtuel Python
+- Les fichiers de configuration copiés dans `/etc/kolla/`
+- Une compréhension de base des inventaires Ansible
+
 ## Points à Apprendre
 
 ### [[Structure de l'inventaire]]
@@ -384,6 +393,16 @@ ansible_python_interpreter=/usr/bin/python3
 | Host not found | Unreachable | Vérifier nom d'hôte/IP |
 | Groupe manquant | Service non déployé | Vérifier que l'hôte est dans le bon groupe |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Comprenez la différence entre inventaire all-in-one et multi-node
+- [ ] Savez tester l'inventaire avec `ansible -i /etc/kolla/all-in-one all -m ping`
+- [ ] Comprenez les groupes fonctionnels : control, network, compute, storage
+- [ ] Savez lister les hôtes d'un groupe avec `ansible-inventory`
+- [ ] Avez identifié votre interface réseau principale avec `ip link show`
+
 ## Ressources
 
 - [Ansible Inventory](https://docs.ansible.com/ansible/latest/inventory_guide/)
@@ -392,4 +411,4 @@ ansible_python_interpreter=/usr/bin/python3
 
 ---
 
-**Prochaine étape** : [[02-03-globals-yml-configuration]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-03-globals-yml-configuration|Configuration globals.yml]]

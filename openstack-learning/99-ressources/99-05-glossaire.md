@@ -4,6 +4,10 @@
 
 OpenStack utilise une terminologie spécifique qu'il est essentiel de maîtriser. Ce glossaire définit les termes les plus courants rencontrés dans la documentation et l'administration quotidienne.
 
+## Prérequis
+
+Aucun - ressource consultable à tout moment
+
 ## A
 
 **Affinity / Anti-Affinity**
@@ -276,6 +280,14 @@ OpenStack utilise une terminologie spécifique qu'il est essentiel de maîtriser
 | VM | Virtual Machine |
 | VPC | Virtual Private Cloud |
 
+## Checkpoint
+
+- [ ] Je comprends la différence entre Project, Domain, User et Role dans Keystone
+- [ ] Je sais distinguer Block Storage (Cinder), Object Storage (Swift) et Ephemeral Disk
+- [ ] Je connais la différence entre Floating IP, Port et Security Group dans Neutron
+- [ ] Je maîtrise les termes Flavor, Instance, Image et Snapshot
+- [ ] J'ai consulté les acronymes courants et peux les utiliser correctement
+
 ---
 
-**Voir aussi**: [[99-01-liens-documentation]] | [[99-06-faq]]
+**Voir aussi**: [[openstack-learning/99-ressources/99-01-liens-documentation|99-01-liens-documentation]] | [[openstack-learning/99-ressources/99-06-faq|99-06-faq]]

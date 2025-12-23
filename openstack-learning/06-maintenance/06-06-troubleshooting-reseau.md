@@ -8,6 +8,13 @@ Les symptômes courants incluent : instances inaccessibles, pas de connectivité
 
 Cette documentation fournit une approche méthodique du troubleshooting réseau, des commandes de diagnostic essentielles, et les solutions aux problèmes les plus fréquents.
 
+## Prérequis
+
+- [[openstack-learning/01-concepts/01-05-neutron-reseau|Compréhension de l'architecture réseau Neutron]]
+- Connaissance des namespaces réseau Linux
+- Maîtrise d'OVS (Open vSwitch) ou OVN
+- Outils de diagnostic réseau (tcpdump, ping, traceroute)
+
 ## Points à Apprendre
 
 ### [[Diagnostic méthodique]]
@@ -382,6 +389,14 @@ echo "=== Tests Complete ==="
 | MTU issues | VXLAN overhead | Ajuster MTU (1450 pour VXLAN) |
 | ARP timeout | OVS flow missing | Check L2 agent, restart |
 
+## Checkpoint
+
+- [ ] Je comprends l'architecture réseau multiniveau d'OpenStack (instance -> OVS -> physique)
+- [ ] Je sais diagnostiquer des problèmes de connectivité réseau avec une approche méthodique
+- [ ] Je maîtrise l'utilisation des namespaces réseau pour le troubleshooting
+- [ ] Je sais débugger les floating IPs et les problèmes de NAT
+- [ ] Je peux effectuer des captures réseau (tcpdump) et analyser les flows OVS
+
 ## Ressources
 
 - [Neutron Troubleshooting](https://docs.openstack.org/neutron/latest/admin/intro-debugging.html)
@@ -390,4 +405,4 @@ echo "=== Tests Complete ==="
 
 ---
 
-**Prochaine étape** : [[06-07-troubleshooting-compute]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-07-troubleshooting-compute]]

@@ -8,6 +8,14 @@ Le SDK offre deux niveaux d'abstraction : une API de haut niveau (cloud layer) q
 
 L'authentification utilise le même fichier `clouds.yaml` que le CLI, ce qui simplifie la configuration. Le SDK gère automatiquement les tokens, le renouvellement, et la découverte des endpoints.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+- [[openstack-learning/03-utilisation/03-04-api-rest-curl|Compréhension des APIs REST OpenStack]]
+- Connaissance de Python 3 et de la programmation orientée objet
+- Environnement Python avec pip installé
+- Fichier `clouds.yaml` configuré
+
 ## Points à Apprendre
 
 ### [[Installation et configuration]]
@@ -452,6 +460,15 @@ except exceptions.SDKException as e:
     print(f"SDK Error: {e}")
 ```
 
+## Checkpoint
+
+Avant de passer au module suivant, vérifiez que vous :
+- [ ] Avez installé openstacksdk et réussi à vous connecter à OpenStack
+- [ ] Savez utiliser l'API de haut niveau pour gérer les ressources de base (servers, networks, volumes)
+- [ ] Comprenez la différence entre find, get et list pour récupérer des ressources
+- [ ] Avez écrit un script Python complet de provisioning d'infrastructure
+- [ ] Maîtrisez la gestion des erreurs et exceptions du SDK
+
 ## Ressources
 
 - [OpenStack SDK Documentation](https://docs.openstack.org/openstacksdk/latest/)
@@ -460,4 +477,4 @@ except exceptions.SDKException as e:
 
 ---
 
-**Prochaine étape** : [[03-06-images-cloud-init]]
+**Prochaine étape** : [[openstack-learning/03-utilisation/03-06-images-cloud-init]]

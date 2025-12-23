@@ -8,6 +8,15 @@ Plusieurs patterns d'intégration existent : Terraform génère l'inventaire Ans
 
 Cette documentation présente les différents patterns d'intégration, leurs avantages et inconvénients, avec des exemples concrets pour OpenStack.
 
+## Prérequis
+
+Avant de commencer ce chapitre, vous devez :
+
+- Avoir complété [[openstack-learning/05-provisioning/05-03-modules-openstack-ansible|05-03 : Modules OpenStack Ansible]] - Maîtriser les modules Ansible
+- Maîtriser Terraform (voir [[openstack-learning/04-terraform/04-01-introduction-terraform|Phase 4 : Terraform]])
+- Comprendre le concept de séparation provisioning/configuration
+- Connaître les provisioners Terraform et les inventaires Ansible
+
 ## Points à Apprendre
 
 ### [[Patterns d'intégration]]
@@ -504,6 +513,16 @@ lint:
 - [Ansible OpenStack Inventory](https://docs.ansible.com/ansible/latest/collections/openstack/cloud/openstack_inventory.html)
 - [Infrastructure as Code Best Practices](https://www.terraform.io/docs/cloud/guides/recommended-practices)
 
+## Checkpoint
+
+Avant de passer à la suite, assurez-vous de :
+
+- [ ] J'ai implémenté un pattern d'intégration Terraform-Ansible (inventaire généré ou provisioner)
+- [ ] Je comprends quand utiliser Terraform vs Ansible (infrastructure vs configuration)
+- [ ] J'ai utilisé les métadonnées OpenStack pour le groupement automatique dans Ansible
+- [ ] Je sais passer des outputs Terraform comme variables à Ansible
+- [ ] J'ai créé un workflow complet de déploiement (infrastructure + configuration)
+
 ---
 
-**Prochaine étape** : [[05-07-gitlab-ci-provisioning]]
+**Prochaine étape** : [[openstack-learning/05-provisioning/05-07-gitlab-ci-provisioning|GitLab CI/CD pour Provisioning]]

@@ -8,6 +8,15 @@ Le fichier contient des centaines d'options possibles, mais seules quelques diza
 
 Cette documentation se concentre sur les options essentielles et les configurations recommandées pour votre contexte. Le fichier complet avec toutes les options est disponible dans la documentation officielle Kolla-Ansible.
 
+## Prérequis
+
+Avant de commencer ce module, vous devez avoir :
+
+- Terminé le module [[openstack-learning/02-deploiement/02-02-inventaire-all-in-one|Configuration de l'inventaire]]
+- Un inventaire all-in-one fonctionnel et testé
+- Identifié votre interface réseau principale
+- Compris les services core OpenStack (voir [[openstack-learning/01-concepts/01-02-services-core|services core]])
+
 ## Points à Apprendre
 
 ### [[Options de base]]
@@ -394,6 +403,16 @@ EOF
 | YAML invalide | Parse error | Valider syntaxe YAML |
 | Service désactivé | Endpoint missing | Vérifier enable_* |
 
+## Checkpoint
+
+Avant de passer au module suivant, assurez-vous que vous :
+
+- [ ] Avez configuré `network_interface` avec le bon nom d'interface réseau
+- [ ] Comprenez la différence entre services core (obligatoires) et optionnels
+- [ ] Avez défini `kolla_internal_vip_address` avec l'IP de votre serveur
+- [ ] Savez valider la syntaxe YAML de votre fichier globals.yml
+- [ ] Avez activé Cinder avec le backend LVM si vous prévoyez d'utiliser des volumes
+
 ## Ressources
 
 - [Kolla-Ansible globals.yml Reference](https://docs.openstack.org/kolla-ansible/latest/reference/)
@@ -402,4 +421,4 @@ EOF
 
 ---
 
-**Prochaine étape** : [[02-04-bootstrap-servers]]
+**Prochaine étape** : [[openstack-learning/02-deploiement/02-04-bootstrap-servers|Bootstrap des serveurs]]

@@ -8,6 +8,13 @@ Pour un déploiement Kolla-Ansible, la stack ELK (Elasticsearch, Logstash/Fluent
 
 Cette documentation couvre l'architecture de logging centralisé, la configuration pour OpenStack, les patterns de recherche efficaces, et les bonnes pratiques de rétention.
 
+## Prérequis
+
+- [[openstack-learning/06-maintenance/06-01-monitoring-prometheus|Monitoring avec Prometheus déployé]]
+- Compréhension des architectures ELK ou Loki
+- Connaissance des regex pour le parsing de logs
+- Notions de requêtes Lucene ou LogQL
+
 ## Points à Apprendre
 
 ### [[Architecture ELK/EFK]]
@@ -506,6 +513,14 @@ sequenceDiagram
 | "Index read-only" | Disk full | Libérer espace, ajuster watermarks |
 | "Query timeout" | Requête trop large | Réduire la plage temporelle |
 
+## Checkpoint
+
+- [ ] Je comprends les différences entre ELK et Loki pour le logging centralisé
+- [ ] J'ai déployé une stack de logging (ELK ou Loki) avec Kolla-Ansible
+- [ ] J'ai configuré Fluentd ou Promtail pour collecter les logs OpenStack
+- [ ] Je sais effectuer des recherches efficaces dans Kibana ou Grafana
+- [ ] J'ai configuré la rétention et l'archivage des logs
+
 ## Ressources
 
 - [Elasticsearch Documentation](https://www.elastic.co/guide/en/elasticsearch/reference/current/index.html)
@@ -515,4 +530,4 @@ sequenceDiagram
 
 ---
 
-**Prochaine étape** : [[06-03-backup-restoration]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-03-backup-restoration]]

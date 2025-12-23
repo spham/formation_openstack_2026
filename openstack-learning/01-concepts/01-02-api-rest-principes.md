@@ -8,6 +8,10 @@ Chaque service OpenStack expose son propre endpoint API avec une URL de base dis
 
 Les APIs OpenStack utilisent le concept de "microversions" qui permet de faire évoluer l'API de manière rétrocompatible. Chaque requête peut spécifier une microversion pour accéder à des fonctionnalités spécifiques. Cette approche évite les breaking changes tout en permettant l'innovation continue.
 
+## Prérequis
+
+- [[01-concepts/01-01-architecture-openstack|Architecture OpenStack]] - Compréhension des services et de leur communication
+
 ## Points à Apprendre
 
 ### [[Authentification Keystone API]]
@@ -358,6 +362,15 @@ http POST https://keystone:5000/v3/auth/tokens \
 - [Neutron API Reference](https://docs.openstack.org/api-ref/network/)
 - [Microversions Explanation](https://docs.openstack.org/nova/latest/reference/api-microversion-history.html)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je sais obtenir un token d'authentification Keystone via curl
+- [ ] Je comprends le rôle du catalogue de services et des endpoints
+- [ ] Je sais spécifier une microversion dans une requête API
+- [ ] J'ai testé au moins une requête API complète (authentification + appel service)
+- [ ] Je comprends les codes de réponse HTTP courants dans OpenStack (200, 401, 403, 404)
+
 ---
 
-**Prochaine étape** : [[01-03-keystone-identite]]
+**Prochaine étape** : [[01-concepts/01-03-keystone-identite|Keystone - Service d'Identité]]

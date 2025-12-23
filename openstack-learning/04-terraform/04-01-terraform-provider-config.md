@@ -8,6 +8,14 @@ Pour un profil DevOps senior maîtrisant déjà Terraform, l'adaptation à OpenS
 
 Le provider OpenStack officiel est maintenu par la communauté et supporte toutes les versions récentes d'OpenStack. Il utilise Gophercloud, le SDK Go pour OpenStack, ce qui garantit une bonne compatibilité avec les APIs.
 
+## Prérequis
+
+- Avoir complété la [[openstack-learning/03-utilisation/03-01-openstack-cli|Phase 3 - Utilisation]] (OpenStack CLI)
+- Terraform installé (version 1.5+)
+- Accès à un cloud OpenStack fonctionnel
+- Credentials OpenStack (username/password ou application credential)
+- Connaissance des concepts de base de Terraform (providers, resources, state)
+
 ## Points à Apprendre
 
 ### [[Installation du provider]]
@@ -364,6 +372,14 @@ terraform destroy
 | "Permission denied" | Rôle insuffisant | Vérifier permissions projet |
 | "State locked" | Autre execution en cours | Attendre ou `terraform force-unlock` |
 
+## Checkpoint
+
+- [ ] Je sais installer et configurer le provider OpenStack dans Terraform
+- [ ] Je comprends les différentes méthodes d'authentification (variables, clouds.yaml, variables d'environnement)
+- [ ] J'ai testé `terraform init` avec succès sur mon environnement
+- [ ] Je sais structurer un projet Terraform avec versions.tf, provider.tf et variables.tf
+- [ ] Je comprends l'importance du backend state et comment le configurer
+
 ## Ressources
 
 - [Terraform OpenStack Provider](https://registry.terraform.io/providers/terraform-provider-openstack/openstack/latest/docs)
@@ -372,4 +388,4 @@ terraform destroy
 
 ---
 
-**Prochaine étape** : [[04-02-ressources-compute]]
+**Prochaine étape** : [[openstack-learning/04-terraform/04-02-ressources-compute]]

@@ -6,6 +6,13 @@ Les problèmes de stockage dans OpenStack touchent principalement Cinder (block 
 
 Le diagnostic dépend fortement du backend utilisé. Un problème LVM nécessite de vérifier les volumes groups et l'espace disponible, tandis qu'un problème Ceph implique la santé du cluster. Cette documentation couvre les techniques de troubleshooting pour les backends les plus courants.
 
+## Prérequis
+
+- [[openstack-learning/01-concepts/01-06-cinder-stockage|Compréhension de l'architecture Cinder]]
+- [[openstack-learning/01-concepts/01-07-glance-images|Compréhension de Glance]]
+- Connaissance de LVM, Ceph RBD ou du backend de stockage utilisé
+- Maîtrise des commandes de diagnostic de stockage
+
 ## Points à Apprendre
 
 ### [[Diagnostic Cinder]]
@@ -394,6 +401,14 @@ done
 | "Pool full" | Plus d'espace | Ajouter stockage |
 | "RBD lock held" | Lock orphelin | Supprimer le lock |
 
+## Checkpoint
+
+- [ ] Je comprends l'architecture de stockage Cinder et ses différents backends
+- [ ] Je sais diagnostiquer les volumes bloqués (creating, deleting, error)
+- [ ] Je maîtrise le troubleshooting LVM (vgs, lvs, thin pool)
+- [ ] Je sais débugger les problèmes Ceph (santé cluster, OSDs, RBD)
+- [ ] Je peux résoudre les problèmes d'attachement et de détachement de volumes
+
 ## Ressources
 
 - [Cinder Admin Guide](https://docs.openstack.org/cinder/latest/admin/)
@@ -402,4 +417,4 @@ done
 
 ---
 
-**Prochaine étape** : [[06-09-securite-hardening]]
+**Prochaine étape** : [[openstack-learning/06-maintenance/06-09-securite-hardening]]

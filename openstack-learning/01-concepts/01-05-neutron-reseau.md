@@ -8,6 +8,10 @@ Neutron permet de créer des réseaux virtuels isolés par projet (tenant networ
 
 L'architecture de Neutron repose sur un serveur central (neutron-server) et des agents distribués sur les nœuds : l'agent ML2 (OVS ou Linux Bridge) pour la connectivité L2, l'agent L3 pour le routage, l'agent DHCP pour l'attribution d'adresses, et l'agent metadata pour les informations cloud-init. Comprendre le rôle de chaque agent est essentiel pour le troubleshooting réseau.
 
+## Prérequis
+
+- [[01-concepts/01-03-keystone-identite|Keystone]] - Gestion des projets et isolation multi-tenant
+
 ## Points à Apprendre
 
 ### [[Concepts réseau Neutron]]
@@ -392,6 +396,15 @@ docker logs neutron_dhcp_agent
 - [Open vSwitch](https://www.openvswitch.org/)
 - [Network Troubleshooting](https://docs.openstack.org/neutron/latest/admin/intro-basic-networking.html)
 
+## Checkpoint
+
+Avant de passer à la suite, vérifiez que vous :
+- [ ] Je comprends la différence entre provider networks et tenant networks
+- [ ] Je sais créer une topologie réseau complète (réseau privé, routeur, accès externe)
+- [ ] Je maîtrise la gestion des security groups et des règles de firewall
+- [ ] J'ai créé et associé une floating IP à une instance
+- [ ] Je comprends le rôle de chaque agent Neutron (L3, DHCP, OVS, Metadata)
+
 ---
 
-**Prochaine étape** : [[01-06-glance-images]]
+**Prochaine étape** : [[01-concepts/01-06-glance-images|Glance - Service d'Images]]
