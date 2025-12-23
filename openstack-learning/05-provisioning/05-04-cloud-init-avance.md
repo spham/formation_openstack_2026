@@ -1,0 +1,549 @@
+# Cloud-Init Avancé
+
+## Introduction
+
+Cloud-init est l'outil standard pour l'initialisation des instances cloud au premier boot. Il configure le hostname, les clés SSH, les utilisateurs, installe des packages, exécute des scripts, et bien plus. Maîtriser cloud-init permet d'automatiser complètement le bootstrapping des instances sans intervention manuelle.
+
+Au-delà des usages basiques (packages, fichiers), cloud-init supporte des fonctionnalités avancées : multi-part user-data, templating avec Jinja2, gestion de disques, configuration réseau, intégration avec des outils de configuration management. Comprendre l'ordre d'exécution et les différentes phases est crucial pour des configurations complexes.
+
+Cette documentation couvre les formats user-data, les modules cloud-init avancés, les patterns de configuration, et le debugging.
+
+## Points à Apprendre
+
+### [[Formats user-data]]
+### [[Modules cloud-init]]
+### [[Templating]]
+### [[Gestion des disques]]
+### [[Multi-part MIME]]
+
+## Formats User-Data
+
+### Cloud-Config (YAML)
+
+```yaml
+#cloud-config
+
+# Hostname
+hostname: web-server-01
+fqdn: web-server-01.example.com
+manage_etc_hosts: true
+
+# Timezone
+timezone: Europe/Paris
+
+# Locale
+locale: fr_FR.UTF-8
+
+# Users
+users:
+  - default  # Garder l'utilisateur par défaut (ubuntu)
+  - name: deploy
+    groups: [sudo, docker]
+    shell: /bin/bash
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    ssh_authorized_keys:
+      - ssh-rsa AAAAB3... deploy@example.com
+  - name: monitoring
+    system: true
+    shell: /usr/sbin/nologin
+
+# SSH configuration
+ssh_pwauth: false
+disable_root: true
+
+# Packages
+package_update: true
+package_upgrade: true
+packages:
+  - nginx
+  - docker.io
+  - docker-compose
+  - htop
+  - vim
+  - curl
+  - jq
+
+# Write files
+write_files:
+  - path: /etc/nginx/sites-available/default
+    content: |
+      server {
+          listen 80 default_server;
+          root /var/www/html;
+          index index.html;
+          server_name _;
+          location / {
+              try_files $uri $uri/ =404;
+          }
+      }
+    owner: root:root
+    permissions: '0644'
+
+  - path: /opt/app/config.json
+    content: |
+      {
+        "environment": "production",
+        "log_level": "info"
+      }
+    owner: www-data:www-data
+    permissions: '0600'
+
+# Run commands (early)
+bootcmd:
+  - echo "Boot started at $(date)" >> /var/log/cloud-init-boot.log
+  - modprobe br_netfilter
+
+# Run commands (late)
+runcmd:
+  - systemctl enable nginx
+  - systemctl start nginx
+  - systemctl enable docker
+  - usermod -aG docker ubuntu
+  - echo "Setup complete at $(date)" >> /var/log/cloud-init-setup.log
+
+# Final message
+final_message: "Cloud-init completed after $UPTIME seconds"
+```
+
+### Shell Script
+
+```bash
+#!/bin/bash
+# Script format - exécuté directement
+
+set -e
+
+# Variables
+HOSTNAME="web-server-01"
+APP_USER="deploy"
+
+# Configuration système
+hostnamectl set-hostname "$HOSTNAME"
+
+# Installation packages
+apt-get update
+apt-get install -y nginx docker.io
+
+# Créer utilisateur
+useradd -m -s /bin/bash "$APP_USER"
+usermod -aG docker "$APP_USER"
+
+# Configuration SSH
+mkdir -p /home/$APP_USER/.ssh
+echo "ssh-rsa AAAAB3... deploy@example.com" > /home/$APP_USER/.ssh/authorized_keys
+chmod 700 /home/$APP_USER/.ssh
+chmod 600 /home/$APP_USER/.ssh/authorized_keys
+chown -R $APP_USER:$APP_USER /home/$APP_USER/.ssh
+
+# Démarrer services
+systemctl enable --now nginx docker
+
+echo "Setup complete"
+```
+
+## Configuration Avancée
+
+### Gestion des Disques
+
+```yaml
+#cloud-config
+
+# Partitionner et monter des volumes
+disk_setup:
+  /dev/vdb:
+    table_type: gpt
+    layout:
+      - [100, 83]  # 100% du disque, type 83 (Linux)
+    overwrite: false
+
+fs_setup:
+  - label: data
+    filesystem: ext4
+    device: /dev/vdb1
+    partition: auto
+    overwrite: false
+
+mounts:
+  - [/dev/vdb1, /data, ext4, "defaults,nofail", "0", "2"]
+  - [swap, none, swap, sw, "0", "0"]
+
+# Créer un swap file
+swap:
+  filename: /swapfile
+  size: 2G
+
+# Croissance automatique des partitions
+growpart:
+  mode: auto
+  devices: ['/']
+  ignore_growroot_disabled: false
+
+resize_rootfs: true
+```
+
+### Configuration Réseau Avancée
+
+```yaml
+#cloud-config
+
+# Configuration réseau (Netplan)
+write_files:
+  - path: /etc/netplan/60-custom.yaml
+    content: |
+      network:
+        version: 2
+        ethernets:
+          eth1:
+            dhcp4: false
+            addresses:
+              - 10.0.1.100/24
+            routes:
+              - to: 10.0.0.0/8
+                via: 10.0.1.1
+            nameservers:
+              addresses: [8.8.8.8, 8.8.4.4]
+
+runcmd:
+  - netplan apply
+
+# Ou via module network
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: true
+    eth1:
+      addresses:
+        - 192.168.1.100/24
+```
+
+### Docker et Containers
+
+```yaml
+#cloud-config
+
+packages:
+  - docker.io
+  - docker-compose
+
+write_files:
+  - path: /opt/docker/docker-compose.yml
+    content: |
+      version: '3.8'
+      services:
+        app:
+          image: nginx:alpine
+          ports:
+            - "80:80"
+          volumes:
+            - ./html:/usr/share/nginx/html:ro
+          restart: unless-stopped
+
+        redis:
+          image: redis:alpine
+          restart: unless-stopped
+
+  - path: /opt/docker/html/index.html
+    content: |
+      <html>
+        <body>
+          <h1>Hello from Cloud-Init!</h1>
+        </body>
+      </html>
+
+  - path: /etc/docker/daemon.json
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        },
+        "storage-driver": "overlay2"
+      }
+
+runcmd:
+  - systemctl enable docker
+  - systemctl start docker
+  - cd /opt/docker && docker-compose up -d
+```
+
+## Multi-Part MIME
+
+```python
+#!/usr/bin/env python3
+# generate-userdata.py
+
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+import base64
+
+# Créer le message multipart
+combined = MIMEMultipart()
+
+# Part 1: Cloud-config
+cloud_config = """#cloud-config
+packages:
+  - nginx
+  - htop
+"""
+part1 = MIMEText(cloud_config, 'cloud-config', 'utf-8')
+part1.add_header('Content-Disposition', 'attachment', filename='cloud-config.yaml')
+combined.attach(part1)
+
+# Part 2: Shell script
+shell_script = """#!/bin/bash
+echo "Custom script executed at $(date)" >> /var/log/custom-setup.log
+systemctl enable nginx
+"""
+part2 = MIMEText(shell_script, 'x-shellscript', 'utf-8')
+part2.add_header('Content-Disposition', 'attachment', filename='setup.sh')
+combined.attach(part2)
+
+# Part 3: Include file (URLs)
+include = """#include
+https://example.com/scripts/common-setup.sh
+https://example.com/configs/app-config.yaml
+"""
+part3 = MIMEText(include, 'x-include-url', 'utf-8')
+part3.add_header('Content-Disposition', 'attachment', filename='includes.txt')
+combined.attach(part3)
+
+# Output
+print(combined.as_string())
+
+# Ou encodé en base64 pour OpenStack
+# print(base64.b64encode(combined.as_string().encode()).decode())
+```
+
+## Templating avec Terraform
+
+```hcl
+# cloud-init.yaml.tpl
+
+#cloud-config
+hostname: ${hostname}
+fqdn: ${hostname}.${domain}
+
+users:
+  - default
+  - name: ${admin_user}
+    groups: [sudo, docker]
+    sudo: ['ALL=(ALL) NOPASSWD:ALL']
+    ssh_authorized_keys:
+%{ for key in ssh_keys ~}
+      - ${key}
+%{ endfor ~}
+
+packages:
+%{ for pkg in packages ~}
+  - ${pkg}
+%{ endfor ~}
+
+write_files:
+  - path: /etc/environment
+    content: |
+      ENVIRONMENT=${environment}
+      APP_NAME=${app_name}
+      DATABASE_HOST=${db_host}
+      REDIS_HOST=${redis_host}
+
+  - path: /opt/app/.env
+    content: |
+%{ for key, value in env_vars ~}
+      ${key}=${value}
+%{ endfor ~}
+    owner: ${admin_user}:${admin_user}
+    permissions: '0600'
+
+runcmd:
+  - systemctl enable docker
+  - systemctl start docker
+%{ for cmd in additional_commands ~}
+  - ${cmd}
+%{ endfor ~}
+```
+
+```hcl
+# main.tf
+
+resource "openstack_compute_instance_v2" "app" {
+  name      = "app-server"
+  image_id  = data.openstack_images_image_v2.ubuntu.id
+  flavor_id = data.openstack_compute_flavor_v2.medium.id
+  key_pair  = "default-key"
+
+  network {
+    uuid = var.network_id
+  }
+
+  user_data = templatefile("${path.module}/cloud-init.yaml.tpl", {
+    hostname     = "app-server-01"
+    domain       = "example.com"
+    admin_user   = "deploy"
+    environment  = var.environment
+    app_name     = var.app_name
+    db_host      = var.db_host
+    redis_host   = var.redis_host
+    ssh_keys     = var.ssh_keys
+    packages     = ["docker.io", "docker-compose", "curl", "jq"]
+    env_vars     = {
+      API_KEY    = var.api_key
+      SECRET_KEY = var.secret_key
+    }
+    additional_commands = [
+      "docker pull ${var.docker_image}",
+      "docker run -d --name app ${var.docker_image}"
+    ]
+  })
+}
+```
+
+## Intégration Ansible
+
+```yaml
+#cloud-config
+
+# Installer Ansible
+packages:
+  - python3-pip
+  - git
+
+runcmd:
+  # Installer Ansible
+  - pip3 install ansible
+
+  # Cloner le repo de configuration
+  - git clone https://github.com/example/ansible-configs.git /opt/ansible
+
+  # Exécuter le playbook local
+  - cd /opt/ansible && ansible-playbook -i localhost, -c local playbooks/configure.yml
+
+# Ou pull-mode avec ansible-pull
+runcmd:
+  - pip3 install ansible
+  - ansible-pull -U https://github.com/example/ansible-configs.git playbooks/configure.yml
+```
+
+## Debugging Cloud-Init
+
+```bash
+# Logs principaux
+/var/log/cloud-init.log          # Log principal
+/var/log/cloud-init-output.log   # Output des commandes
+
+# Status
+cloud-init status                 # État actuel
+cloud-init status --wait          # Attendre la fin
+cloud-init status --long          # Détails
+
+# Analyser les erreurs
+cloud-init analyze show           # Temps par étape
+cloud-init analyze blame          # Étapes les plus lentes
+
+# Réexécuter (debugging)
+cloud-init clean                  # Nettoyer l'état
+cloud-init init                   # Réexécuter init
+cloud-init modules --mode=config  # Réexécuter modules config
+cloud-init modules --mode=final   # Réexécuter modules final
+
+# Voir la configuration utilisée
+cloud-init query userdata         # User-data original
+cloud-init query instance-id      # ID instance
+cloud-init query ds               # Data source
+
+# Fichiers de travail
+/var/lib/cloud/                   # Répertoire de travail
+/var/lib/cloud/instance/          # Instance actuelle
+/var/lib/cloud/scripts/           # Scripts user-data
+```
+
+## Diagramme Phases Cloud-Init
+
+```mermaid
+sequenceDiagram
+    participant BOOT as Boot System
+    participant GEN as Generator
+    participant LOCAL as Local
+    participant NETWORK as Network
+    participant CONFIG as Config
+    participant FINAL as Final
+
+    BOOT->>GEN: cloud-init-generator
+    Note over GEN: Détecte data source
+
+    GEN->>LOCAL: cloud-init-local.service
+    Note over LOCAL: disk_setup<br>mounts<br>bootcmd
+
+    LOCAL->>NETWORK: cloud-init.service
+    Note over NETWORK: Attend réseau<br>users/groups<br>ssh keys<br>write_files
+
+    NETWORK->>CONFIG: cloud-config.service
+    Note over CONFIG: packages<br>package_update<br>timezone<br>ntp
+
+    CONFIG->>FINAL: cloud-final.service
+    Note over FINAL: runcmd<br>scripts<br>final_message
+```
+
+## Patterns Courants
+
+### Wait for Cloud-Init (Ansible)
+
+```yaml
+- name: Wait for cloud-init to complete
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Wait for cloud-init
+      wait_for:
+        path: /var/lib/cloud/instance/boot-finished
+        timeout: 600
+
+    - name: Check cloud-init status
+      command: cloud-init status
+      register: result
+      until: result.stdout.find('done') != -1
+      retries: 30
+      delay: 10
+```
+
+### Terraform Wait
+
+```hcl
+resource "null_resource" "wait_cloud_init" {
+  depends_on = [openstack_compute_instance_v2.app]
+
+  provisioner "remote-exec" {
+    inline = [
+      "cloud-init status --wait"
+    ]
+
+    connection {
+      type        = "ssh"
+      user        = "ubuntu"
+      host        = openstack_compute_floatingip_v2.fip.address
+      private_key = file("~/.ssh/id_rsa")
+    }
+  }
+}
+```
+
+## Erreurs Courantes
+
+| Erreur | Cause | Solution |
+|--------|-------|----------|
+| "Invalid YAML" | Syntaxe incorrecte | Valider avec `cloud-init schema` |
+| Script non exécuté | Shebang manquant | Ajouter `#!/bin/bash` |
+| Packages non installés | Réseau pas prêt | Vérifier bootcmd vs runcmd |
+| Fichiers mal créés | Permissions invalides | Format octal: '0644' |
+| User-data ignoré | Taille > 16KB | Utiliser include ou gzip |
+
+## Ressources
+
+- [Cloud-Init Documentation](https://cloudinit.readthedocs.io/)
+- [Cloud-Config Examples](https://cloudinit.readthedocs.io/en/latest/reference/examples.html)
+- [Module Reference](https://cloudinit.readthedocs.io/en/latest/reference/modules.html)
+
+---
+
+**Prochaine étape** : [[05-05-packer-images-openstack]]

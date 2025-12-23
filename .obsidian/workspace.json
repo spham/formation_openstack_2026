@@ -1,0 +1,243 @@
+{
+  "main": {
+    "id": "85fd9ae4ee9dde6d",
+    "type": "split",
+    "children": [
+      {
+        "id": "9859208e58bd838f",
+        "type": "tabs",
+        "dimension": 69.94715984147952,
+        "children": [
+          {
+            "id": "d6f19dff99a8c117",
+            "type": "leaf",
+            "state": {
+              "type": "markdown",
+              "state": {
+                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "mode": "source",
+                "source": false
+              },
+              "icon": "lucide-file",
+              "title": "06-01-monitoring-prometheus"
+            }
+          }
+        ]
+      },
+      {
+        "id": "d5b26235e166ef5c",
+        "type": "tabs",
+        "dimension": 30.05284015852048,
+        "children": [
+          {
+            "id": "d37c987ce353bf1e",
+            "type": "leaf",
+            "state": {
+              "type": "graph",
+              "state": {},
+              "icon": "lucide-git-fork",
+              "title": "Graph view"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "vertical"
+  },
+  "left": {
+    "id": "c1d7af02eaf7445c",
+    "type": "split",
+    "children": [
+      {
+        "id": "baecb27d27960500",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "b1f6ef9db49db400",
+            "type": "leaf",
+            "state": {
+              "type": "file-explorer",
+              "state": {
+                "sortOrder": "alphabetical",
+                "autoReveal": false
+              },
+              "icon": "lucide-folder-closed",
+              "title": "Files"
+            }
+          },
+          {
+            "id": "12e0866af83356f1",
+            "type": "leaf",
+            "state": {
+              "type": "search",
+              "state": {
+                "query": "",
+                "matchingCase": false,
+                "explainSearch": false,
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical"
+              },
+              "icon": "lucide-search",
+              "title": "Search"
+            }
+          },
+          {
+            "id": "8a50d68f682842a8",
+            "type": "leaf",
+            "state": {
+              "type": "bookmarks",
+              "state": {},
+              "icon": "lucide-bookmark",
+              "title": "Bookmarks"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300
+  },
+  "right": {
+    "id": "21ea7ca0edb0d852",
+    "type": "split",
+    "children": [
+      {
+        "id": "c011e549171571ba",
+        "type": "tabs",
+        "children": [
+          {
+            "id": "a838874d677516dc",
+            "type": "leaf",
+            "state": {
+              "type": "backlink",
+              "state": {
+                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "collapseAll": false,
+                "extraContext": false,
+                "sortOrder": "alphabetical",
+                "showSearch": false,
+                "searchQuery": "",
+                "backlinkCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-coming-in",
+              "title": "Backlinks for 06-01-monitoring-prometheus"
+            }
+          },
+          {
+            "id": "d09458f24a5623ba",
+            "type": "leaf",
+            "state": {
+              "type": "outgoing-link",
+              "state": {
+                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "linksCollapsed": false,
+                "unlinkedCollapsed": true
+              },
+              "icon": "links-going-out",
+              "title": "Outgoing links from 06-01-monitoring-prometheus"
+            }
+          },
+          {
+            "id": "81b3ee96fb6f5dd6",
+            "type": "leaf",
+            "state": {
+              "type": "tag",
+              "state": {
+                "sortOrder": "frequency",
+                "useHierarchy": true,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-tags",
+              "title": "Tags"
+            }
+          },
+          {
+            "id": "66e38ade4c78212f",
+            "type": "leaf",
+            "state": {
+              "type": "all-properties",
+              "state": {
+                "sortOrder": "frequency",
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-archive",
+              "title": "All properties"
+            }
+          },
+          {
+            "id": "86f9c0d734e238f7",
+            "type": "leaf",
+            "state": {
+              "type": "outline",
+              "state": {
+                "file": "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+                "followCursor": false,
+                "showSearch": false,
+                "searchQuery": ""
+              },
+              "icon": "lucide-list",
+              "title": "Outline of 06-01-monitoring-prometheus"
+            }
+          }
+        ]
+      }
+    ],
+    "direction": "horizontal",
+    "width": 300,
+    "collapsed": true
+  },
+  "left-ribbon": {
+    "hiddenItems": {
+      "switcher:Open quick switcher": false,
+      "graph:Open graph view": false,
+      "canvas:Create new canvas": false,
+      "daily-notes:Open today's daily note": false,
+      "templates:Insert template": false,
+      "command-palette:Open command palette": false,
+      "bases:Create new base": false
+    }
+  },
+  "active": "d6f19dff99a8c117",
+  "lastOpenFiles": [
+    "openstack-learning/01-concepts/01-03-keystone-identite.md",
+    "openstack-roadmap.md",
+    "openstack-learning/00-prerequis/00-01-choix-serveur-hetzner.md",
+    "openstack-learning/00-prerequis/00-02-configuration-reseau-hetzner.md",
+    "openstack-roadmap.md.tmp.699262.1766520294177",
+    "openstack-learning/99-ressources/99-06-faq.md",
+    "openstack-learning/99-ressources/99-06-faq.md.tmp.699262.1766520100852",
+    "openstack-learning/99-ressources/99-05-glossaire.md",
+    "openstack-learning/99-ressources/99-05-glossaire.md.tmp.699262.1766520100666",
+    "openstack-learning/99-ressources/99-04-outils-utiles.md",
+    "openstack-learning/99-ressources/99-04-outils-utiles.md.tmp.699262.1766520100472",
+    "openstack-learning/99-ressources/99-03-certifications.md",
+    "openstack-learning/99-ressources/99-03-certifications.md.tmp.699262.1766520100297",
+    "openstack-learning/99-ressources/99-02-communaute.md",
+    "openstack-learning/99-ressources/99-02-communaute.md.tmp.699262.1766520100125",
+    "openstack-learning/99-ressources/99-01-liens-documentation.md",
+    "openstack-learning/99-ressources/99-01-liens-documentation.md.tmp.699262.1766520099949",
+    "openstack-learning/06-maintenance/06-11-documentation-runbooks.md",
+    "openstack-learning/06-maintenance/06-10-disaster-recovery.md",
+    "openstack-learning/06-maintenance/06-09-securite-hardening.md",
+    "openstack-learning/06-maintenance/06-09-securite-hardening.md.tmp.699262.1766519846628",
+    "openstack-learning/06-maintenance/06-08-troubleshooting-stockage.md",
+    "openstack-learning/06-maintenance/06-08-troubleshooting-stockage.md.tmp.699262.1766519846422",
+    "openstack-learning/06-maintenance/06-07-troubleshooting-compute.md",
+    "openstack-learning/06-maintenance/06-07-troubleshooting-compute.md.tmp.699262.1766519846238",
+    "openstack-learning/06-maintenance/06-06-troubleshooting-reseau.md",
+    "openstack-learning/06-maintenance/06-05-scaling-services.md",
+    "openstack-learning/06-maintenance/06-04-upgrade-openstack.md",
+    "openstack-learning/06-maintenance/06-03-backup-restoration.md",
+    "openstack-learning/06-maintenance/06-02-logging-centralise.md",
+    "openstack-learning/06-maintenance/06-01-monitoring-prometheus.md",
+    "openstack-learning/05-provisioning/05-08-deploiement-kubernetes.md",
+    "openstack-learning/05-provisioning/05-07-gitlab-ci-provisioning.md",
+    "openstack-learning/05-provisioning/05-06-integration-terraform-ansible.md",
+    "openstack-learning/05-provisioning/05-05-packer-images-openstack.md",
+    "openstack-learning/05-provisioning/05-04-cloud-init-avance.md"
+  ]
+}
